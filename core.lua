@@ -1,942 +1,595 @@
 local Players = game:GetService("Players")
-local UserInputService = game:GetService("UserInputService")
-local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+local HttpService = game:GetService("HttpService")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local SoundService = game:GetService("SoundService")
 
 local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
 
-local function pickGuiRoot()
-	local gethuiFn = rawget(_G, "gethui") or (type(gethui) == "function" and gethui or nil)
-	if type(gethuiFn) == "function" then
-		local ok, h = pcall(gethuiFn)
-		if ok and typeof(h) == "Instance" then
-			local testOk = pcall(function()
-				local g = Instance.new("ScreenGui")
-				g.Parent = h
-				g:Destroy()
-			end)
-			if testOk then return h end
-		end
-	end
-	local okC, core = pcall(function() return game:GetService("CoreGui") end)
-	if okC and typeof(core) == "Instance" then
-		local testOk = pcall(function()
-			local g = Instance.new("ScreenGui")
-			g.Parent = core
-			g:Destroy()
-		end)
-		if testOk then return core end
-	end
-	return LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 10)
-end
+return function(buildUi)
+	local roots = {
+		{ label = "Workspace",  className = "Workspace",         inst = Workspace },
+		{ label = "Replicated", className = "ReplicatedStorage", inst = ReplicatedStorage },
+		{ label = "Lighting",   className = "Lighting",          inst = Lighting },
+		{ label = "PlayerGui",  className = "StarterGui",        inst = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer },
+	}
 
-local TOUCH = UserInputService.TouchEnabled
+	local ui = buildUi({ roots = roots })
+	if not ui then return end
 
-local Theme = {
-	Bg         = Color3.fromRGB(13, 15, 20),
-	Surface    = Color3.fromRGB(20, 23, 31),
-	Surface2   = Color3.fromRGB(28, 32, 43),
-	Surface3   = Color3.fromRGB(39, 44, 58),
-	Stroke     = Color3.fromRGB(44, 50, 65),
-	Text       = Color3.fromRGB(234, 239, 247),
-	SubText    = Color3.fromRGB(135, 146, 166),
-	Accent     = Color3.fromRGB(86, 156, 255),
-	AccentSoft = Color3.fromRGB(27, 45, 77),
-	OnAccent   = Color3.fromRGB(10, 16, 28),
-	Success    = Color3.fromRGB(88, 208, 150),
-	Danger     = Color3.fromRGB(244, 100, 100),
+	local MAX_ROWS = 250
 
-	Font       = Enum.Font.GothamMedium,
-	FontBold   = Enum.Font.GothamBold,
-	Mono       = Enum.Font.Code,
+	local currentNode = Workspace
+	local currentQuery = ""
+	local selectedItem = nil
+	local historyStack = {}
+	local rowMap = {}
+	local shownLimit = MAX_ROWS
+	local previewClone = nil
+	local previewCamConn = nil
+	local activeHighlight = nil
+	local autoRotate = true
+	local camYaw = 0.65
+	local camPitch = 0.35
+	local camDistFactor = 1.35
 
-	TextSize   = TOUCH and 14 or 13,
-	Small      = TOUCH and 12 or 11,
-
-	Radius     = UDim.new(0, 12),
-	RadiusSm   = UDim.new(0, 8),
-
-	Btn        = TOUCH and 40 or 32,
-	Top        = TOUCH and 48 or 40,
-	Row        = TOUCH and 44 or 36,
-	Nav        = TOUCH and 56 or 48,
-}
-
--- Icons are plain glyphs/emoji so no asset IDs are needed.
--- Swap any of them freely.
-local Icons = {
-	back = "‹", up = "↑", min = "—", close = "✕",
-	search = "🔍", clear = "✕", chevron = "›",
-	explorer = "🗂", inspect = "🔎",
-	view = "👁", src = "📜",
-	rot = "🔄", zoomIn = "+", zoomOut = "−", hl = "💡",
-	path = "🔗", json = "{ }", rbxm = "📦", tp = "📍", enter = "⤵",
-	snd = "🔊", stop = "⏹", anim = "🎬", copySrc = "📋",
-}
-
-local ClassIcons = {
-	Workspace = "🌍", Players = "👥", Player = "👤", Lighting = "☀️",
-	ReplicatedStorage = "🗄", ReplicatedFirst = "🗄", ServerStorage = "🗄",
-	ServerScriptService = "📜", StarterGui = "🖥", StarterPack = "🎒",
-	StarterPlayer = "🧍", SoundService = "🔊", Teams = "🚩", Chat = "💬",
-	CoreGui = "🖥", Folder = "📁", Model = "🧊", Part = "🟦", MeshPart = "🔷",
-	UnionOperation = "🟪", SpawnLocation = "📍", Seat = "💺", VehicleSeat = "🚗",
-	Script = "📜", LocalScript = "📜", ModuleScript = "📦",
-	RemoteEvent = "📡", RemoteFunction = "📡", UnreliableRemoteEvent = "📡",
-	BindableEvent = "🔔", BindableFunction = "🔔",
-	Sound = "🔊", SoundGroup = "🎚", Animation = "🎬", Animator = "🎬",
-	AnimationController = "🎬", Humanoid = "🧍", Camera = "🎥", Tool = "🔧",
-	Accessory = "🎩", Decal = "🖼", Texture = "🖼", ImageLabel = "🖼", ImageButton = "🖼",
-	TextLabel = "🔤", TextButton = "🔘", TextBox = "⌨", Frame = "▭", ScrollingFrame = "↕",
-	ScreenGui = "🖥", BillboardGui = "🖥", SurfaceGui = "🖥",
-	ParticleEmitter = "✨", Fire = "🔥", Smoke = "💨", Sparkles = "✨",
-	PointLight = "💡", SpotLight = "💡", SurfaceLight = "💡",
-	Attachment = "📎", Weld = "🔗", WeldConstraint = "🔗", Motor6D = "🔗",
-	Configuration = "⚙", Sky = "🌤", Atmosphere = "🌫", Terrain = "⛰",
-}
-
-local IsAFallbacks = {
-	{ "LuaSourceContainer", "📜" }, { "BasePart", "🟦" }, { "GuiObject", "▭" },
-	{ "LayerCollector", "🖥" }, { "ValueBase", "🔢" }, { "Light", "💡" },
-	{ "JointInstance", "🔗" }, { "Constraint", "⛓" }, { "Model", "🧊" },
-	{ "PostEffect", "🎞" },
-}
-
-local function iconForClass(x)
-	local className, inst
-	if typeof(x) == "Instance" then
-		inst, className = x, x.ClassName
-	else
-		className = tostring(x or "")
-	end
-	local direct = ClassIcons[className]
-	if direct then return direct end
-	if inst then
-		for _, pair in ipairs(IsAFallbacks) do
-			local ok, res = pcall(inst.IsA, inst, pair[1])
-			if ok and res then return pair[2] end
-		end
-	end
-	return "🔹"
-end
-
-----------------------------------------------------------------------
--- Small helpers
-----------------------------------------------------------------------
-local function new(class, props, parent)
-	local o = Instance.new(class)
-	if o:IsA("GuiObject") then
-		o.BorderSizePixel = 0
-		if props.BackgroundColor3 == nil and props.BackgroundTransparency == nil then
-			o.BackgroundTransparency = 1
-		end
-	end
-	if o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox") then
-		o.Font = Theme.Font
-		o.TextColor3 = Theme.Text
-		o.TextSize = Theme.TextSize
-	end
-	if o:IsA("GuiButton") then o.AutoButtonColor = false end
-	for k, v in pairs(props) do
-		if k ~= "Parent" then o[k] = v end
-	end
-	o.Parent = props.Parent or parent
-	return o
-end
-
-local function corner(parent, r)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = r or Theme.Radius
-	c.Parent = parent
-	return c
-end
-
-local function stroke(parent, color, thickness)
-	local s = Instance.new("UIStroke")
-	s.Color = color or Theme.Stroke
-	s.Thickness = thickness or 1
-	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	s.Parent = parent
-	return s
-end
-
-local function pad(parent, l, t, r, b)
-	local p = Instance.new("UIPadding")
-	p.PaddingLeft = UDim.new(0, l or 0)
-	p.PaddingTop = UDim.new(0, t or 0)
-	p.PaddingRight = UDim.new(0, r or 0)
-	p.PaddingBottom = UDim.new(0, b or 0)
-	p.Parent = parent
-	return p
-end
-
-local function list(parent, dir, gap)
-	local l = Instance.new("UIListLayout")
-	l.FillDirection = dir or Enum.FillDirection.Vertical
-	l.Padding = UDim.new(0, gap or 0)
-	l.SortOrder = Enum.SortOrder.LayoutOrder
-	l.Parent = parent
-	return l
-end
-
-local function tween(obj, t, props)
-	TweenService:Create(obj, TweenInfo.new(t, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props):Play()
-end
-
-local function isPress(i)
-	return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
-end
-
--- hover / press feedback. Returns a controller to change the base colors later.
-local function interactive(btn, base, hover, press)
-	local ctl = { base = base, hover = hover or base, press = press or hover or base }
-	btn.BackgroundColor3 = base
-	btn.MouseEnter:Connect(function() tween(btn, 0.12, { BackgroundColor3 = ctl.hover }) end)
-	btn.MouseLeave:Connect(function() tween(btn, 0.15, { BackgroundColor3 = ctl.base }) end)
-	btn.InputBegan:Connect(function(i)
-		if isPress(i) then tween(btn, 0.05, { BackgroundColor3 = ctl.press }) end
-	end)
-	btn.InputEnded:Connect(function(i)
-		if isPress(i) then
-			local c = (i.UserInputType == Enum.UserInputType.Touch) and ctl.base or ctl.hover
-			tween(btn, 0.18, { BackgroundColor3 = c })
-		end
-	end)
-	function ctl.set(b, h, p)
-		ctl.base, ctl.hover, ctl.press = b, h or b, p or h or b
-		tween(btn, 0.15, { BackgroundColor3 = b })
-	end
-	return ctl
-end
-
-local function iconButton(parent, glyph, color, order)
-	local b = new("TextButton", {
-		Size = UDim2.fromOffset(Theme.Btn, Theme.Btn),
-		Text = glyph, Font = Theme.FontBold,
-		TextSize = TOUCH and 19 or 17,
-		TextColor3 = color or Theme.Text,
-		LayoutOrder = order or 0,
-		BackgroundColor3 = Theme.Surface2,
-		Parent = parent,
-	})
-	corner(b, Theme.RadiusSm)
-	interactive(b, Theme.Surface2, Theme.Surface3, Theme.Stroke)
-	return b
-end
-
-local function tile(parent, glyph, label, order, color)
-	local b = new("TextButton", {
-		Text = "", LayoutOrder = order, BackgroundColor3 = Theme.Surface2, Parent = parent,
-	})
-	corner(b, Theme.RadiusSm)
-	interactive(b, Theme.Surface2, Theme.Surface3, Theme.Stroke)
-	new("TextLabel", {
-		Name = "Icon", Size = UDim2.new(1, 0, 0.58, 0), Position = UDim2.new(0, 0, 0, 2),
-		Text = glyph, Font = Theme.FontBold, TextSize = TOUCH and 18 or 16,
-		TextColor3 = color or Theme.Text, Parent = b,
-	})
-	new("TextLabel", {
-		Name = "Label", Size = UDim2.new(1, -4, 0.36, 0), Position = UDim2.new(0, 2, 0.62, 0),
-		Text = label, Font = Theme.Font, TextSize = Theme.Small,
-		TextColor3 = Theme.SubText, TextTruncate = Enum.TextTruncate.AtEnd, Parent = b,
-	})
-	return b
-end
-
-local function scroller(parent, props)
-	local s = new("ScrollingFrame", {
-		ScrollBarThickness = TOUCH and 5 or 4,
-		ScrollBarImageColor3 = Theme.SubText,
-		ScrollBarImageTransparency = 0.45,
-		ElasticBehavior = Enum.ElasticBehavior.WhenScrollable,
-		ScrollingDirection = Enum.ScrollingDirection.Y,
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		CanvasSize = UDim2.new(),
-		Parent = parent,
-	})
-	for k, v in pairs(props or {}) do s[k] = v end
-	return s
-end
-
-local function viewport()
-	local cam = Workspace.CurrentCamera
-	return cam and cam.ViewportSize or Vector2.new(1280, 720)
-end
-
-----------------------------------------------------------------------
--- Build
-----------------------------------------------------------------------
-return function(config)
-	config = config or {}
-	local roots = config.roots or {}
-	local guiRoot = pickGuiRoot()
-	if not guiRoot then return nil end
-
-	for _, ch in ipairs(guiRoot:GetChildren()) do
-		if ch:IsA("ScreenGui") and ch.Name == "GameInspectorPanelGui" then
-			pcall(function() ch:Destroy() end)
-		end
-	end
+	local previewSound = nil
+	local activeAnimTrack = nil
+	local animPlaying = false
+	local currentSourceText = ""
 
 	local conns = {}
-	local function connect(signal, fn)
-		local c = signal:Connect(fn)
-		conns[#conns + 1] = c
-		return c
+	local function track(c) conns[#conns + 1] = c return c end
+
+	----------------------------------------------------------------
+	-- helpers
+	----------------------------------------------------------------
+	local function safeFullName(inst)
+		local ok, n = pcall(function() return inst:GetFullName() end)
+		return ok and n or tostring(inst and inst.Name or "nil")
 	end
 
-	local state = {
-		compact = false, minimized = false, positioned = false,
-		page = "explorer", mode = "view", toastBottom = 14,
-	}
-	local TOP = Theme.Top
-	local applyLayout -- forward declaration
+	local function safeProp(inst, prop)
+		local ok, v = pcall(function() return inst[prop] end)
+		return ok and v or nil
+	end
 
-	local sg = new("ScreenGui", {
-		Name = "GameInspectorPanelGui", ResetOnSpawn = false, IgnoreGuiInset = true,
-		DisplayOrder = 10000, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-	})
+	local function sanitizeName(name)
+		local s = tostring(name or "item")
+		s = string.gsub(s, "[^%w_%-]", "_")
+		return s ~= "" and s or "item"
+	end
 
-	local panel = new("Frame", {
-		Name = "Panel", Size = UDim2.fromOffset(660, 360), Position = UDim2.fromOffset(40, 40),
-		BackgroundColor3 = Theme.Bg, Active = true, ClipsDescendants = true, Parent = sg,
-	})
-	corner(panel, Theme.Radius)
-	stroke(panel, Theme.Stroke, 1)
+	local function hasChildren(inst)
+		local ok, res = pcall(function() return #inst:GetChildren() > 0 end)
+		return ok and res
+	end
 
-	------------------------------------------------------------------
-	-- Top bar
-	------------------------------------------------------------------
-	local topBar = new("Frame", {
-		Name = "TopBar", Size = UDim2.new(1, 0, 0, TOP), BackgroundColor3 = Theme.Surface,
-		Active = true, Parent = panel,
-	})
-	corner(topBar, Theme.Radius)
-	new("Frame", {
-		Name = "Fill", Size = UDim2.new(1, 0, 0, 14), Position = UDim2.new(0, 0, 1, -14),
-		BackgroundColor3 = Theme.Surface, Parent = topBar,
-	})
-	new("Frame", {
-		Name = "Divider", Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 1, -1),
-		BackgroundColor3 = Theme.Stroke, Parent = topBar,
-	})
+	local function clearHighlight()
+		if activeHighlight then
+			pcall(function() activeHighlight:Destroy() end)
+			activeHighlight = nil
+		end
+	end
 
-	local B = Theme.Btn
-	local leftGroup = new("Frame", {
-		Size = UDim2.fromOffset(2 * B + 4, B), AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 8, 0.5, 0), Parent = topBar,
-	})
-	list(leftGroup, Enum.FillDirection.Horizontal, 4)
-	local rightGroup = new("Frame", {
-		Size = UDim2.fromOffset(2 * B + 4, B), AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -8, 0.5, 0), Parent = topBar,
-	})
-	local rl = list(rightGroup, Enum.FillDirection.Horizontal, 4)
-	rl.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	local function applyHighlight(inst)
+		clearHighlight()
+		if not inst or not inst.Parent then return end
+		if inst:IsA("Model") or inst:IsA("BasePart") then
+			local ok, hl = pcall(function()
+				local h = Instance.new("Highlight")
+				h.Name = "InspectorSelectionHL"
+				h.FillColor = Color3.fromRGB(86, 156, 255)
+				h.OutlineColor = Color3.fromRGB(245, 200, 85)
+				h.FillTransparency = 0.78
+				h.OutlineTransparency = 0.1
+				h.Adornee = inst
+				h.Parent = ui.guiRoot
+				return h
+			end)
+			if ok then activeHighlight = hl end
+		end
+	end
 
-	local backBtn  = iconButton(leftGroup, Icons.back, Theme.Accent, 1)
-	local upBtn    = iconButton(leftGroup, Icons.up, Theme.Accent, 2)
-	local minBtn   = iconButton(rightGroup, Icons.min, Theme.Text, 1)
-	local closeBtn = iconButton(rightGroup, Icons.close, Theme.Danger, 2)
-	backBtn.TextSize = TOUCH and 26 or 24
+	local function stopAudioPreview()
+		if previewSound then
+			pcall(function()
+				previewSound:Stop()
+				previewSound:Destroy()
+			end)
+			previewSound = nil
+		end
+	end
 
-	local sideW = 8 + 2 * B + 4 + 8
-	local pathLbl = new("TextLabel", {
-		Name = "Path", Size = UDim2.new(1, -(sideW * 2), 1, 0), Position = UDim2.new(0, sideW, 0, 0),
-		Text = "Workspace", Font = Theme.FontBold, TextSize = Theme.TextSize + 1,
-		TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
-		Parent = topBar,
-	})
+	local function stopAnimPreview()
+		if activeAnimTrack then
+			pcall(function()
+				activeAnimTrack:Stop(0.1)
+				activeAnimTrack:Destroy()
+			end)
+			activeAnimTrack = nil
+		end
+		animPlaying = false
+	end
 
-	-- dragging (mouse + touch)
+	local function clearPreview()
+		if previewCamConn then
+			pcall(function() previewCamConn:Disconnect() end)
+			previewCamConn = nil
+		end
+		if previewClone then
+			pcall(function() previewClone:Destroy() end)
+			previewClone = nil
+		end
+		stopAnimPreview()
+	end
+
+	-- "VP" | "SRC"  (UI handles segment style + viewport controls)
+	local function setRightTab(tab)
+		ui.setMode(tab == "SRC" and "src" or "view")
+		if tab ~= "SRC" then
+			ui.previewHint.Visible = (previewClone == nil)
+		end
+	end
+
+	-- returns a executor function or shows a toast if it's missing
+	local function needFn(name)
+		local fn = rawget(_G, name) or (getfenv and getfenv()[name])
+		if type(fn) ~= "function" then
+			ui.toast(name .. " not supported", "error")
+			return nil
+		end
+		return fn
+	end
+
+	local function findAnimatorIn(root)
+		if not root then return nil end
+		local ok, desc = pcall(function() return root:GetDescendants() end)
+		if ok and type(desc) == "table" then
+			for _, d in ipairs(desc) do
+				if d:IsA("Animator") then return d end
+			end
+			for _, d in ipairs(desc) do
+				if d:IsA("Humanoid") or d:IsA("AnimationController") then
+					local anim = d:FindFirstChildOfClass("Animator")
+					if anim then return anim end
+					local created = nil
+					pcall(function() created = Instance.new("Animator", d) end)
+					if created then return created end
+				end
+			end
+		end
+		return nil
+	end
+
+	local function readScriptSource(inst)
+		if not inst or not inst:IsA("LuaSourceContainer") then return nil end
+		local okS, src = pcall(function() return inst.Source end)
+		if okS and type(src) == "string" and src ~= "" then return src end
+		local dec = rawget(_G, "decompile") or (type(decompile) == "function" and decompile or nil)
+		if type(dec) == "function" then
+			local okD, res = pcall(dec, inst)
+			if okD and type(res) == "string" and res ~= "" then return res end
+		end
+		return "-- Source unavailable on client"
+	end
+
+	----------------------------------------------------------------
+	-- preview / source
+	----------------------------------------------------------------
+	local function buildPreview(inst)
+		clearPreview()
+		for _, ch in ipairs(ui.vp:GetChildren()) do
+			if not ch:IsA("Camera") then ch:Destroy() end
+		end
+		if not inst then
+			ui.previewHint.Text = "👆  Select an item to preview"
+			ui.previewHint.Visible = true
+			return
+		end
+
+		local ok, clone = pcall(function() return inst:Clone() end)
+		if not ok or not clone then
+			ui.previewHint.Text = "🚫  No preview for this item"
+			ui.previewHint.Visible = true
+			return
+		end
+		previewClone = clone
+		clone.Parent = ui.vp
+		ui.previewHint.Visible = false
+
+		local cf, size
+		if clone:IsA("Model") then
+			local okB, bCf, bSize = pcall(function() return clone:GetBoundingBox() end)
+			if okB then cf, size = bCf, bSize end
+		elseif clone:IsA("BasePart") then
+			cf, size = clone.CFrame, clone.Size
+		end
+
+		if cf and size then
+			local baseRadius = math.max(size.Magnitude * 0.65, 2.5)
+			previewCamConn = RunService.RenderStepped:Connect(function(dt)
+				if not ui.vp.Parent or not previewClone or not ui.vp.Visible then return end
+				if autoRotate then camYaw += dt * 0.75 end
+				local r = baseRadius * camDistFactor
+				local pos = cf.Position + Vector3.new(
+					math.cos(camYaw) * math.cos(camPitch) * r,
+					math.sin(camPitch) * r,
+					math.sin(camYaw) * math.cos(camPitch) * r
+				)
+				ui.vpCam.CFrame = CFrame.lookAt(pos, cf.Position)
+			end)
+		else
+			ui.previewHint.Text = "🚫  Nothing to render"
+			ui.previewHint.Visible = true
+		end
+	end
+
+	local function loadScriptSource(inst)
+		local src = readScriptSource(inst)
+		if not src then
+			currentSourceText = ""
+			ui.srcLabel.Text = ""
+			return false
+		end
+		currentSourceText = src
+		ui.srcLabel.Text = src -- UI sizes the canvas automatically now
+		ui.srcScroll.CanvasPosition = Vector2.new(0, 0)
+		setRightTab("SRC")
+		return true
+	end
+
+	local function markSelected(old, new)
+		if old and rowMap[old] then rowMap[old].setSelected(false) end
+		if new and rowMap[new] then rowMap[new].setSelected(true) end
+	end
+
+	local function inspectItem(inst)
+		local old = selectedItem
+		selectedItem = inst
+		markSelected(old, inst) -- no tree rebuild => scroll position is kept
+
+		if not inst then
+			ui.metaBox.Text = "No selection"
+			clearPreview()
+			clearHighlight()
+			buildPreview(nil)
+			return
+		end
+
+		local meshes, parts, scripts, sounds, anims = 0, 0, 0, 0, 0
+		local okD, desc = pcall(function() return inst:GetDescendants() end)
+		if okD and type(desc) == "table" then
+			for _, d in ipairs(desc) do
+				if d:IsA("MeshPart") or d:IsA("SpecialMesh") then meshes += 1 end
+				if d:IsA("BasePart") then parts += 1 end
+				if d:IsA("LuaSourceContainer") then scripts += 1 end
+				if d:IsA("Sound") then sounds += 1 end
+				if d:IsA("Animation") then anims += 1 end
+			end
+		end
+		local asset = tostring(safeProp(inst, "SoundId") or safeProp(inst, "AnimationId") or safeProp(inst, "MeshId") or safeProp(inst, "TextureId") or "")
+		local lines = {
+			"Name: " .. tostring(inst.Name),
+			"Class: " .. tostring(inst.ClassName),
+			"Path: " .. safeFullName(inst),
+			string.format("Parts %d · Meshes %d · Scripts %d · Sounds %d · Anims %d", parts, meshes, scripts, sounds, anims),
+		}
+		if asset ~= "" then table.insert(lines, "Asset: " .. asset) end
+		ui.metaBox.Text = table.concat(lines, "\n")
+
+		if inst:IsA("LuaSourceContainer") then
+			clearPreview()
+			loadScriptSource(inst)
+		else
+			setRightTab("VP")
+			buildPreview(inst)
+		end
+		applyHighlight(inst)
+	end
+
+	----------------------------------------------------------------
+	-- tree
+	----------------------------------------------------------------
+	local rebuildTree
+
+	local function navigateTo(node, pushHistory)
+		if pushHistory then table.insert(historyStack, currentNode) end
+		currentNode = node
+		shownLimit = MAX_ROWS
+		rebuildTree()
+		ui.treeFrame.CanvasPosition = Vector2.new(0, 0)
+	end
+
+	rebuildTree = function()
+		ui.clearTree()
+		table.clear(rowMap)
+		ui.setPath(safeFullName(currentNode))
+
+		local ok, children = pcall(function() return currentNode:GetChildren() end)
+		if not ok or type(children) ~= "table" then
+			ui.setEmpty("Can't read this item")
+			return
+		end
+
+		local q = string.lower(currentQuery)
+		local matches = {}
+		for _, ch in ipairs(children) do
+			if q == "" or string.find(string.lower(ch.Name), q, 1, true) or string.find(string.lower(ch.ClassName), q, 1, true) then
+				matches[#matches + 1] = ch
+			end
+		end
+
+		if #matches == 0 then
+			ui.setEmpty(q ~= "" and ("No results for “" .. currentQuery .. "”") or "Empty")
+			return
+		end
+		ui.setEmpty(nil)
+
+		local limit = math.min(#matches, shownLimit)
+		for i = 1, limit do
+			local ch = matches[i]
+			local row = ui.createRow({
+				instance = ch,
+				hasChildren = hasChildren(ch),
+				selected = (ch == selectedItem),
+				order = i,
+			})
+			rowMap[ch] = row
+			row.button.Activated:Connect(function()
+				inspectItem(ch)
+				if ui.isCompact() then ui.showPage("details") end
+			end)
+			row.chevron.Activated:Connect(function()
+				if hasChildren(ch) then navigateTo(ch, true) end
+			end)
+		end
+
+		if #matches > limit then
+			local more = ui.createRow({
+				name = ("Show more… (%d left)"):format(#matches - limit),
+				className = "", order = limit + 1,
+			})
+			more.icon.Text = "➕"
+			more.nameLabel.TextColor3 = ui.theme.Accent
+			more.button.Activated:Connect(function()
+				local pos = ui.treeFrame.CanvasPosition
+				shownLimit += MAX_ROWS
+				rebuildTree()
+				task.defer(function() ui.treeFrame.CanvasPosition = pos end)
+			end)
+		end
+	end
+
+	----------------------------------------------------------------
+	-- viewport input (mouse drag, touch drag, wheel zoom)
+	----------------------------------------------------------------
 	do
-		local dragging, dragInput, dragStart, startPos = false, nil, nil, nil
-		topBar.InputBegan:Connect(function(input)
-			if dragging then return end
-			if isPress(input) then
-				dragging, dragInput = true, input
-				dragStart = input.Position
-				startPos = Vector2.new(panel.Position.X.Offset, panel.Position.Y.Offset)
+		local dragInput, lastPos = nil, nil
+		ui.vp.InputBegan:Connect(function(input)
+			if dragInput then return end
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				dragInput = input
+				autoRotate = false
+				lastPos = input.Position
 			end
 		end)
-		connect(UserInputService.InputChanged, function(input)
-			if not dragging then return end
-			local ok = input.UserInputType == Enum.UserInputType.MouseMovement
-				or (input.UserInputType == Enum.UserInputType.Touch and input == dragInput)
-			if not ok then return end
-			local d = input.Position - dragStart
-			local vs = viewport()
-			local w = panel.AbsoluteSize.X
-			local x = math.clamp(startPos.X + d.X, 60 - w, vs.X - 60)
-			local y = math.clamp(startPos.Y + d.Y, 0, vs.Y - TOP)
-			panel.Position = UDim2.fromOffset(x, y)
-		end)
-		connect(UserInputService.InputEnded, function(input)
-			if input == dragInput then dragging, dragInput = false, nil end
-		end)
-	end
-
-	------------------------------------------------------------------
-	-- Body / pages
-	------------------------------------------------------------------
-	local body = new("Frame", {
-		Name = "Body", Size = UDim2.new(1, 0, 1, -TOP), Position = UDim2.new(0, 0, 0, TOP),
-		ClipsDescendants = true, Parent = panel,
-	})
-	local content = new("Frame", { Name = "Content", Size = UDim2.fromScale(1, 1), Parent = body })
-	pad(content, 8, 8, 8, 8)
-
-	local explorerPage = new("Frame", { Name = "ExplorerPage", Size = UDim2.fromScale(1, 1), Parent = content })
-	local detailsPage  = new("Frame", { Name = "DetailsPage",  Size = UDim2.fromScale(1, 1), Parent = content })
-
-	------------------------------------------------------------------
-	-- Explorer page: search, root chips, tree
-	------------------------------------------------------------------
-	local SEARCH_H = B + 2
-	local searchWrap = new("Frame", {
-		Name = "SearchWrap", Size = UDim2.new(1, 0, 0, SEARCH_H), BackgroundColor3 = Theme.Surface2,
-		Parent = explorerPage,
-	})
-	corner(searchWrap, Theme.RadiusSm)
-	local searchStroke = stroke(searchWrap, Theme.Stroke, 1)
-	new("TextLabel", {
-		Size = UDim2.new(0, 34, 1, 0), Text = Icons.search, TextSize = 15, Parent = searchWrap,
-	})
-	local searchBox = new("TextBox", {
-		Name = "Search", Size = UDim2.new(1, -72, 1, 0), Position = UDim2.new(0, 34, 0, 0),
-		PlaceholderText = "Search name or class…", PlaceholderColor3 = Theme.SubText,
-		Text = "", ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left,
-		Parent = searchWrap,
-	})
-	local clearBtn = new("TextButton", {
-		Size = UDim2.new(0, 36, 1, 0), Position = UDim2.new(1, -36, 0, 0),
-		Text = Icons.clear, TextColor3 = Theme.SubText, TextSize = 14, Visible = false,
-		Parent = searchWrap,
-	})
-	searchBox.Focused:Connect(function() tween(searchStroke, 0.15, { Color = Theme.Accent }) end)
-	searchBox.FocusLost:Connect(function() tween(searchStroke, 0.15, { Color = Theme.Stroke }) end)
-	searchBox:GetPropertyChangedSignal("Text"):Connect(function()
-		clearBtn.Visible = searchBox.Text ~= ""
-	end)
-	clearBtn.Activated:Connect(function() searchBox.Text = "" end)
-
-	local hasRoots = #roots > 0
-	local CHIP_H = TOUCH and 34 or 28
-	local rootBar = new("ScrollingFrame", {
-		Name = "Roots", Size = UDim2.new(1, 0, 0, CHIP_H), Position = UDim2.new(0, 0, 0, SEARCH_H + 6),
-		ScrollBarThickness = 0, ScrollingDirection = Enum.ScrollingDirection.X,
-		AutomaticCanvasSize = Enum.AutomaticSize.X, CanvasSize = UDim2.new(),
-		ElasticBehavior = Enum.ElasticBehavior.WhenScrollable,
-		Visible = hasRoots, Parent = explorerPage,
-	})
-	list(rootBar, Enum.FillDirection.Horizontal, 6)
-
-	local rootBtns = {}
-	for i, r in ipairs(roots) do
-		local ic = r.icon or ClassIcons[r.className or r.label]
-		local b = new("TextButton", {
-			Name = "Root_" .. tostring(r.label), Size = UDim2.new(0, 0, 1, 0),
-			AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = i,
-			Text = (ic and (ic .. "  ") or "") .. tostring(r.label),
-			Font = Theme.FontBold, TextSize = Theme.Small + 1, TextColor3 = Theme.Text,
-			BackgroundColor3 = Theme.Surface2, Parent = rootBar,
-		})
-		corner(b, UDim.new(1, 0))
-		pad(b, 12, 0, 12, 0)
-		local ctl = interactive(b, Theme.Surface2, Theme.Surface3, Theme.Stroke)
-		rootBtns[i] = { button = b, root = r, ctl = ctl }
-	end
-	local function setActiveRoot(idx)
-		for i, e in ipairs(rootBtns) do
-			if i == idx then
-				e.ctl.set(Theme.Accent, Theme.Accent, Theme.Accent)
-				e.button.TextColor3 = Theme.OnAccent
-			else
-				e.ctl.set(Theme.Surface2, Theme.Surface3, Theme.Stroke)
-				e.button.TextColor3 = Theme.Text
-			end
-		end
-	end
-
-	local treeTop = SEARCH_H + 6 + (hasRoots and (CHIP_H + 6) or 0)
-	local treeCard = new("Frame", {
-		Name = "TreeCard", Size = UDim2.new(1, 0, 1, -treeTop), Position = UDim2.new(0, 0, 0, treeTop),
-		BackgroundColor3 = Theme.Surface, ClipsDescendants = true, Parent = explorerPage,
-	})
-	corner(treeCard, Theme.RadiusSm)
-	stroke(treeCard, Theme.Stroke, 1)
-
-	local treeFrame = scroller(treeCard, {
-		Name = "Tree", Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1, BorderSizePixel = 0,
-	})
-	pad(treeFrame, 6, 6, 6, 6)
-	list(treeFrame, Enum.FillDirection.Vertical, 2)
-
-	local emptyLbl = new("TextLabel", {
-		Name = "Empty", Size = UDim2.new(1, -24, 0, 60), AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5), Text = "", TextColor3 = Theme.SubText,
-		TextWrapped = true, Visible = false, Parent = treeCard,
-	})
-
-	local function clearTree()
-		for _, c in ipairs(treeFrame:GetChildren()) do
-			if c:IsA("GuiObject") then c:Destroy() end
-		end
-	end
-	local function setEmpty(text)
-		emptyLbl.Text = text or ""
-		emptyLbl.Visible = text ~= nil
-	end
-
-	local function createRow(info)
-		info = info or {}
-		local inst = typeof(info.instance) == "Instance" and info.instance or nil
-		local name = info.name or (inst and inst.Name) or "?"
-		local className = info.className or (inst and inst.ClassName) or ""
-		local depth = info.depth or 0
-		local rowH = Theme.Row
-
-		local row = new("TextButton", {
-			Name = "Row", Size = UDim2.new(1, 0, 0, rowH), Text = "",
-			LayoutOrder = info.order or 0, BackgroundColor3 = Theme.Surface, Parent = treeFrame,
-		})
-		corner(row, Theme.RadiusSm)
-		local ctl = interactive(row, Theme.Surface, Theme.Surface2, Theme.Surface3)
-
-		local bar = new("Frame", {
-			Name = "SelBar", Size = UDim2.new(0, 3, 0.6, 0), AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, 0, 0.5, 0), BackgroundColor3 = Theme.Accent, Visible = false,
-			Parent = row,
-		})
-		corner(bar, UDim.new(1, 0))
-
-		local indent = 10 + depth * 14
-		local iconLbl = new("TextLabel", {
-			Name = "Icon", Size = UDim2.new(0, 24, 1, 0), Position = UDim2.new(0, indent, 0, 0),
-			Text = iconForClass(inst or className), TextSize = TOUCH and 18 or 16, Parent = row,
-		})
-		local chevW = TOUCH and 40 or 30
-		local nameH = math.floor(rowH * 0.52)
-		local textX = indent + 30
-		local nameLbl = new("TextLabel", {
-			Name = "Name", Size = UDim2.new(1, -(textX + chevW), 0, nameH),
-			Position = UDim2.new(0, textX, 0, 3), Text = tostring(name),
-			Font = Theme.FontBold, TextXAlignment = Enum.TextXAlignment.Left,
-			TextTruncate = Enum.TextTruncate.AtEnd, Parent = row,
-		})
-		local classLbl = new("TextLabel", {
-			Name = "Class", Size = UDim2.new(1, -(textX + chevW), 0, rowH - nameH - 5),
-			Position = UDim2.new(0, textX, 0, 3 + nameH), Text = className,
-			TextColor3 = Theme.SubText, TextSize = Theme.Small - 1,
-			TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
-			Parent = row,
-		})
-		local chev = new("TextButton", {
-			Name = "Chevron", Size = UDim2.new(0, chevW, 1, 0), Position = UDim2.new(1, -chevW, 0, 0),
-			Text = Icons.chevron, Font = Theme.FontBold, TextSize = 22,
-			TextColor3 = Theme.SubText, Visible = info.hasChildren and true or false, Parent = row,
-		})
-
-		local obj = { button = row, chevron = chev, icon = iconLbl, nameLabel = nameLbl, classLabel = classLbl }
-		function obj.setSelected(sel)
-			bar.Visible = sel and true or false
-			if sel then
-				ctl.set(Theme.AccentSoft, Theme.AccentSoft, Theme.AccentSoft)
-			else
-				ctl.set(Theme.Surface, Theme.Surface2, Theme.Surface3)
-			end
-		end
-		if info.selected then obj.setSelected(true) end
-		return obj
-	end
-
-	------------------------------------------------------------------
-	-- Details page: segment, preview/source, meta, actions
-	------------------------------------------------------------------
-	local segBar = new("Frame", {
-		Name = "Segment", Size = UDim2.new(1, 0, 0, B), BackgroundColor3 = Theme.Surface2,
-		Parent = detailsPage,
-	})
-	corner(segBar, Theme.RadiusSm)
-	pad(segBar, 3, 3, 3, 3)
-	local function mkSeg(glyph, label, x)
-		local b = new("TextButton", {
-			Size = UDim2.new(0.5, -2, 1, 0), Position = UDim2.new(x, x == 0 and 0 or 2, 0, 0),
-			Text = glyph .. "  " .. label, Font = Theme.FontBold, TextSize = Theme.Small + 1,
-			BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1, TextColor3 = Theme.SubText,
-			Parent = segBar,
-		})
-		corner(b, UDim.new(0, 6))
-		return b
-	end
-	local vpTabBtn  = mkSeg(Icons.view, "View", 0)
-	local srcTabBtn = mkSeg(Icons.src, "Source", 0.5)
-	local function styleSeg(b, active)
-		tween(b, 0.15, {
-			BackgroundTransparency = active and 0 or 1,
-			TextColor3 = active and Theme.OnAccent or Theme.SubText,
-		})
-	end
-
-	local middle = new("Frame", { Name = "Middle", Parent = detailsPage })
-
-	local previewCard = new("Frame", {
-		Name = "PreviewCard", Size = UDim2.new(1, 0, 0.58, -3), BackgroundColor3 = Theme.Surface,
-		ClipsDescendants = true, Parent = middle,
-	})
-	corner(previewCard, Theme.RadiusSm)
-	stroke(previewCard, Theme.Stroke, 1)
-
-	local previewHint = new("TextLabel", {
-		Name = "Hint", Size = UDim2.new(1, -24, 1, 0), Position = UDim2.new(0, 12, 0, 0),
-		Text = "👆  Select an item to preview", TextColor3 = Theme.SubText, TextWrapped = true,
-		Parent = previewCard,
-	})
-
-	local vp = new("ViewportFrame", {
-		Name = "Viewport", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-		Active = true, Ambient = Color3.fromRGB(185, 195, 215),
-		LightColor = Color3.fromRGB(255, 255, 255), ZIndex = 2, Parent = previewCard,
-	})
-	local vpCam = Instance.new("Camera")
-	vpCam.Parent = vp
-	vp.CurrentCamera = vpCam
-
-	local srcScroll = scroller(previewCard, {
-		Name = "Source", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Bg,
-		BackgroundTransparency = 0, BorderSizePixel = 0, ZIndex = 3, Visible = false,
-		ScrollingDirection = Enum.ScrollingDirection.XY,
-		AutomaticCanvasSize = Enum.AutomaticSize.XY,
-		ClipsDescendants = true,
-	})
-	pad(srcScroll, 10, 8, 10, 8)
-	local srcLabel = new("TextLabel", {
-		Name = "SourceText", Size = UDim2.new(0, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.XY,
-		Text = "-- Select a script to view its source", Font = Theme.Mono,
-		TextSize = TOUCH and 13 or 12, TextColor3 = Color3.fromRGB(210, 226, 245),
-		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-		TextWrapped = false, RichText = false, TextSelectable = true, Parent = srcScroll,
-	})
-
-	local vpBar = new("Frame", {
-		Name = "ViewportControls", Size = UDim2.fromOffset(4 * (B - 4) + 12, B - 4),
-		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -8, 1, -8), ZIndex = 5,
-		Parent = previewCard,
-	})
-	local vbl = list(vpBar, Enum.FillDirection.Horizontal, 4)
-	vbl.HorizontalAlignment = Enum.HorizontalAlignment.Right
-	local function mkVpBtn(glyph, order)
-		local b = iconButton(vpBar, glyph, Theme.Text, order)
-		b.Size = UDim2.fromOffset(B - 4, B - 4)
-		b.TextSize = 15
-		b.ZIndex = 6
-		b.BackgroundTransparency = 0.15
-		return b
-	end
-	local rotBtn  = mkVpBtn(Icons.rot, 1)
-	local zoomIn  = mkVpBtn(Icons.zoomIn, 2)
-	local zoomOut = mkVpBtn(Icons.zoomOut, 3)
-	local hlBtn   = mkVpBtn(Icons.hl, 4)
-
-	local metaCard = new("Frame", {
-		Name = "MetaCard", Size = UDim2.new(1, 0, 0.42, -3), Position = UDim2.new(0, 0, 0.58, 3),
-		BackgroundColor3 = Theme.Surface, ClipsDescendants = true, Parent = middle,
-	})
-	corner(metaCard, Theme.RadiusSm)
-	stroke(metaCard, Theme.Stroke, 1)
-	local metaScroll = scroller(metaCard, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 })
-	pad(metaScroll, 10, 8, 10, 8)
-	local metaBox = new("TextLabel", {
-		Name = "Meta", Size = UDim2.new(1, -4, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-		Text = "Select an item", TextSize = Theme.TextSize - 1, TextWrapped = true,
-		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-		TextColor3 = Color3.fromRGB(205, 215, 232), Parent = metaScroll,
-	})
-
-	local actions = new("Frame", { Name = "Actions", Parent = detailsPage })
-	local grid = Instance.new("UIGridLayout")
-	grid.SortOrder = Enum.SortOrder.LayoutOrder
-	grid.CellPadding = UDim2.fromOffset(6, 6)
-	grid.Parent = actions
-
-	local copyPathBtn = tile(actions, Icons.path,    "Path",     1)
-	local jsonBtn     = tile(actions, Icons.json,    "JSON",     2)
-	local rbxmBtn     = tile(actions, Icons.rbxm,    "RBXM",     3)
-	local tpBtn       = tile(actions, Icons.tp,      "TP",       4)
-	local enterBtn    = tile(actions, Icons.enter,   "Enter",    5, Theme.Accent)
-	local sndPlayBtn  = tile(actions, Icons.snd,     "Sound",    6, Theme.Success)
-	local sndStopBtn  = tile(actions, Icons.stop,    "Stop",     7, Theme.Danger)
-	local animBtn     = tile(actions, Icons.anim,    "Anim",     8)
-	local copySrcBtn  = tile(actions, Icons.copySrc, "Copy Src", 9)
-
-	------------------------------------------------------------------
-	-- Bottom nav (compact only)
-	------------------------------------------------------------------
-	local NAV = Theme.Nav
-	local nav = new("Frame", {
-		Name = "Nav", Size = UDim2.new(1, 0, 0, NAV), Position = UDim2.new(0, 0, 1, -NAV),
-		BackgroundColor3 = Theme.Surface, Visible = false, Parent = body,
-	})
-	new("Frame", { Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = Theme.Stroke, Parent = nav })
-
-	local navTabs = {}
-	local function mkNavTab(name, glyph, label, x)
-		local b = new("TextButton", {
-			Name = name, Size = UDim2.new(0.5, 0, 1, 0), Position = UDim2.new(x, 0, 0, 0),
-			Text = "", Parent = nav,
-		})
-		local ind = new("Frame", {
-			Name = "Indicator", Size = UDim2.new(0, 40, 0, 3), AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0, 1), BackgroundColor3 = Theme.Accent, Parent = b,
-		})
-		corner(ind, UDim.new(1, 0))
-		local ic = new("TextLabel", {
-			Name = "Icon", Size = UDim2.new(1, 0, 0.55, 0), Position = UDim2.new(0, 0, 0, 5),
-			Text = glyph, TextSize = 19, Parent = b,
-		})
-		local tx = new("TextLabel", {
-			Name = "Label", Size = UDim2.new(1, 0, 0.32, 0), Position = UDim2.new(0, 0, 0.62, 0),
-			Text = label, Font = Theme.FontBold, TextSize = Theme.Small, Parent = b,
-		})
-		navTabs[name] = { button = b, indicator = ind, icon = ic, label = tx }
-		return b
-	end
-	mkNavTab("explorer", Icons.explorer, "Explorer", 0)
-	mkNavTab("details", Icons.inspect, "Inspect", 0.5)
-
-	local function styleNav()
-		for name, t in pairs(navTabs) do
-			local active = state.page == name
-			t.indicator.Visible = active
-			t.label.TextColor3 = active and Theme.Accent or Theme.SubText
-			t.icon.TextTransparency = active and 0 or 0.45
-		end
-	end
-
-	------------------------------------------------------------------
-	-- Toast
-	------------------------------------------------------------------
-	local toastFrame = new("Frame", {
-		Name = "Toast", Size = UDim2.new(0, 0, 0, 36), AutomaticSize = Enum.AutomaticSize.X,
-		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 60),
-		BackgroundColor3 = Theme.Surface3, ZIndex = 100, Visible = false, Parent = panel,
-	})
-	corner(toastFrame, UDim.new(1, 0))
-	stroke(toastFrame, Theme.Stroke, 1)
-	pad(toastFrame, 14, 0, 14, 0)
-	local tl = list(toastFrame, Enum.FillDirection.Horizontal, 8)
-	tl.VerticalAlignment = Enum.VerticalAlignment.Center
-	local toastIcon = new("TextLabel", {
-		Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, Text = "ℹ",
-		Font = Theme.FontBold, ZIndex = 101, LayoutOrder = 1, Parent = toastFrame,
-	})
-	local toastText = new("TextLabel", {
-		Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, Text = "",
-		ZIndex = 101, LayoutOrder = 2, Parent = toastFrame,
-	})
-	local toastToken = 0
-	local function toast(text, kind)
-		toastToken += 1
-		local my = toastToken
-		local col = (kind == "error" and Theme.Danger) or (kind == "success" and Theme.Success) or Theme.Accent
-		toastIcon.Text = (kind == "error" and "⚠") or (kind == "success" and "✓") or "ℹ"
-		toastIcon.TextColor3 = col
-		toastText.Text = tostring(text)
-		toastFrame.Visible = true
-		toastFrame.Position = UDim2.new(0.5, 0, 1, 60)
-		tween(toastFrame, 0.22, { Position = UDim2.new(0.5, 0, 1, -state.toastBottom) })
-		task.delay(1.9, function()
-			if toastToken == my and toastFrame.Parent then
-				tween(toastFrame, 0.22, { Position = UDim2.new(0.5, 0, 1, 60) })
+		ui.vp.InputChanged:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseWheel then
+				camDistFactor = math.clamp(camDistFactor - input.Position.Z * 0.15, 0.5, 3.5)
 			end
 		end)
+		track(UserInputService.InputChanged:Connect(function(input)
+			if not dragInput then return end
+			local isMouse = input.UserInputType == Enum.UserInputType.MouseMovement
+			local isTouch = input.UserInputType == Enum.UserInputType.Touch and input == dragInput
+			if not (isMouse or isTouch) then return end
+			local d = input.Position - lastPos
+			lastPos = input.Position
+			camYaw -= d.X * 0.01
+			camPitch = math.clamp(camPitch + d.Y * 0.008, -1.2, 1.2)
+		end))
+		track(UserInputService.InputEnded:Connect(function(input)
+			if input == dragInput then dragInput = nil end
+		end))
 	end
 
-	------------------------------------------------------------------
-	-- Modes / pages / layout
-	------------------------------------------------------------------
-	local function setMode(mode)
-		state.mode = mode
-		local isView = mode ~= "src"
-		vp.Visible = isView
-		vpBar.Visible = isView
-		previewHint.Visible = isView and previewHint.Visible
-		srcScroll.Visible = not isView
-		styleSeg(vpTabBtn, isView)
-		styleSeg(srcTabBtn, not isView)
+	----------------------------------------------------------------
+	-- buttons
+	----------------------------------------------------------------
+	for i, entry in ipairs(ui.rootBtns) do
+		entry.button.Activated:Connect(function()
+			selectedItem = nil
+			ui.setActiveRoot(i)
+			ui.showPage("explorer")
+			navigateTo(entry.root.inst, true)
+		end)
 	end
+	ui.setActiveRoot(1)
 
-	local function applyPages()
-		if state.compact then
-			explorerPage.Visible = state.page == "explorer"
-			detailsPage.Visible = state.page == "details"
-		else
-			explorerPage.Visible = true
-			detailsPage.Visible = true
-		end
-		styleNav()
-	end
-
-	local function showPage(name)
-		state.page = (name == "details") and "details" or "explorer"
-		applyPages()
-	end
-
-	applyLayout = function()
-		local vs = viewport()
-		local compact = vs.X < 720
-		if compact ~= state.compact then state.positioned = false end
-		state.compact = compact
-
-		local w, h
-		if compact then
-			w = math.clamp(vs.X - 16, 280, 600)
-			h = math.clamp(vs.Y - 16, 260, 680)
-		else
-			w = math.clamp(vs.X - 48, 560, 840)
-			h = math.clamp(vs.Y - 48, 300, 520)
-		end
-		w, h = math.min(w, vs.X), math.min(h, vs.Y)
-
-		panel.Size = UDim2.fromOffset(w, state.minimized and TOP or h)
-		local px, py
-		if not state.positioned then
-			px, py = (vs.X - w) / 2, math.max(4, (vs.Y - h) / 2)
-			state.positioned = true
-		else
-			px, py = panel.Position.X.Offset, panel.Position.Y.Offset
-		end
-		panel.Position = UDim2.fromOffset(
-			math.clamp(px, 60 - w, vs.X - 60),
-			math.clamp(py, 0, vs.Y - TOP)
-		)
-
-		body.Visible = not state.minimized
-		nav.Visible = compact
-		local navH = compact and NAV or 0
-		content.Size = UDim2.new(1, 0, 1, -navH)
-		state.toastBottom = 14 + navH
-
-		if compact then
-			explorerPage.Size = UDim2.fromScale(1, 1)
-			detailsPage.Position = UDim2.new()
-			detailsPage.Size = UDim2.fromScale(1, 1)
-		else
-			explorerPage.Size = UDim2.new(0.4, -4, 1, 0)
-			detailsPage.Position = UDim2.new(0.4, 4, 0, 0)
-			detailsPage.Size = UDim2.new(0.6, -4, 1, 0)
-		end
-
-		-- action grid adapts to available width
-		local detailsW = compact and (w - 16) or ((w - 16) * 0.6 - 4)
-		local cols = detailsW >= 440 and 9 or 5
-		local rows = math.ceil(9 / cols)
-		local gap = 6
-		local tileH = TOUCH and 46 or 42
-		local actionsH = rows * tileH + (rows - 1) * gap
-		grid.FillDirectionMaxCells = cols
-		grid.CellSize = UDim2.new(1 / cols, -math.ceil(gap * (cols - 1) / cols), 0, tileH)
-		actions.Size = UDim2.new(1, 0, 0, actionsH)
-		actions.Position = UDim2.new(0, 0, 1, -actionsH)
-		middle.Position = UDim2.new(0, 0, 0, B + 6)
-		middle.Size = UDim2.new(1, 0, 1, -(B + 6 + actionsH + 6))
-
-		applyPages()
-	end
-
-	for name, t in pairs(navTabs) do
-		t.button.Activated:Connect(function() showPage(name) end)
-	end
-	vpTabBtn.Activated:Connect(function() setMode("view") end)
-	srcTabBtn.Activated:Connect(function() setMode("src") end)
-	minBtn.Activated:Connect(function()
-		state.minimized = not state.minimized
-		minBtn.Text = state.minimized and "▢" or Icons.min
-		applyLayout()
+	ui.searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+		currentQuery = ui.searchBox.Text
+		shownLimit = MAX_ROWS
+		rebuildTree()
 	end)
 
-	local camConn
-	local function hookCamera()
-		if camConn then camConn:Disconnect() camConn = nil end
-		local cam = Workspace.CurrentCamera
-		if cam then
-			camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(applyLayout)
+	ui.buttons.back.Activated:Connect(function()
+		local prev = table.remove(historyStack)
+		if prev and prev.Parent then
+			currentNode = prev
+			shownLimit = MAX_ROWS
+			rebuildTree()
 		end
-	end
-	hookCamera()
-	connect(Workspace:GetPropertyChangedSignal("CurrentCamera"), function()
-		hookCamera()
-		applyLayout()
 	end)
 
-	local function destroy()
+	ui.buttons.up.Activated:Connect(function()
+		if currentNode.Parent and currentNode ~= game then
+			navigateTo(currentNode.Parent, true)
+		end
+	end)
+
+	ui.buttons.srcTab.Activated:Connect(function()
+		if selectedItem and selectedItem:IsA("LuaSourceContainer") then
+			loadScriptSource(selectedItem)
+		else
+			setRightTab("SRC")
+		end
+	end)
+	ui.buttons.vpTab.Activated:Connect(function() setRightTab("VP") end)
+
+	ui.buttons.copySrc.Activated:Connect(function()
+		if currentSourceText == "" then ui.toast("No source loaded", "error") return end
+		local fn = needFn("setclipboard")
+		if fn then
+			pcall(fn, currentSourceText)
+			ui.toast("Source copied", "success")
+		end
+	end)
+
+	ui.buttons.rot.Activated:Connect(function()
+		autoRotate = not autoRotate
+		ui.toast(autoRotate and "Auto-rotate on" or "Auto-rotate off")
+	end)
+	ui.buttons.zoomIn.Activated:Connect(function() camDistFactor = math.clamp(camDistFactor - 0.25, 0.5, 3.5) end)
+	ui.buttons.zoomOut.Activated:Connect(function() camDistFactor = math.clamp(camDistFactor + 0.25, 0.5, 3.5) end)
+	ui.buttons.hl.Activated:Connect(function()
+		if activeHighlight then clearHighlight() else applyHighlight(selectedItem) end
+	end)
+
+	ui.buttons.sndPlay.Activated:Connect(function()
+		stopAudioPreview()
+		local inst = selectedItem or currentNode
+		local targetSound = inst and inst:IsA("Sound") and inst or nil
+		if not targetSound and inst then
+			for _, d in ipairs(inst:GetDescendants()) do
+				if d:IsA("Sound") then targetSound = d break end
+			end
+		end
+		local sid = targetSound and tostring(safeProp(targetSound, "SoundId") or "") or ""
+		if sid == "" then ui.toast("No SoundId found", "error") return end
+		local s = Instance.new("Sound")
+		s.SoundId = sid
+		s.Volume = math.clamp(tonumber(safeProp(targetSound, "Volume")) or 0.7, 0.1, 1.5)
+		s.PlaybackSpeed = tonumber(safeProp(targetSound, "PlaybackSpeed")) or 1
+		s.Parent = SoundService
+		previewSound = s
+		pcall(function() s:Play() end)
+		ui.toast("Playing sound", "success")
+	end)
+
+	ui.buttons.sndStop.Activated:Connect(function()
+		stopAudioPreview()
+		ui.toast("Sound stopped")
+	end)
+
+	ui.buttons.anim.Activated:Connect(function()
+		if animPlaying then stopAnimPreview() ui.toast("Animation stopped") return end
+		local inst = selectedItem or currentNode
+		local targetAnim = inst and inst:IsA("Animation") and inst or nil
+		if not targetAnim and inst then
+			for _, d in ipairs(inst:GetDescendants()) do
+				if d:IsA("Animation") then targetAnim = d break end
+			end
+		end
+		local aid = targetAnim and tostring(safeProp(targetAnim, "AnimationId") or "") or ""
+		if aid == "" then ui.toast("No AnimationId found", "error") return end
+		local animator = findAnimatorIn(inst) or (inst and inst.Parent and findAnimatorIn(inst.Parent)) or findAnimatorIn(currentNode)
+		if not animator then ui.toast("No Animator available", "error") return end
+		local ok, track_ = pcall(function() return animator:LoadAnimation(targetAnim) end)
+		if ok and track_ then
+			track_.Looped = true
+			pcall(function() track_:Play() end)
+			activeAnimTrack = track_
+			animPlaying = true
+			ui.toast("Animation playing", "success")
+		else
+			ui.toast("Couldn't load animation", "error")
+		end
+	end)
+
+	ui.buttons.copyPath.Activated:Connect(function()
+		local target = selectedItem or currentNode
+		local fn = target and needFn("setclipboard")
+		if fn then
+			pcall(fn, safeFullName(target))
+			ui.toast("Path copied", "success")
+		end
+	end)
+
+	ui.buttons.json.Activated:Connect(function()
+		local target = selectedItem or currentNode
+		local fn = target and needFn("writefile")
+		if not fn then return end
+		local items = {}
+		for _, d in ipairs(target:GetDescendants()) do
+			if d:IsA("MeshPart") or d:IsA("SpecialMesh") or d:IsA("Sound") or d:IsA("Animation") then
+				table.insert(items, {
+					class = d.ClassName,
+					path = safeFullName(d),
+					meshId = tostring(safeProp(d, "MeshId") or ""),
+					textureId = tostring(safeProp(d, "TextureId") or ""),
+					soundId = tostring(safeProp(d, "SoundId") or ""),
+					animationId = tostring(safeProp(d, "AnimationId") or ""),
+				})
+			end
+		end
+		local okE, enc = pcall(function() return HttpService:JSONEncode(items) end)
+		if okE then
+			local fname = "insp_" .. sanitizeName(target.Name) .. ".json"
+			pcall(fn, fname, enc)
+			ui.toast("Saved " .. fname, "success")
+		else
+			ui.toast("JSON encode failed", "error")
+		end
+	end)
+
+	ui.buttons.rbxm.Activated:Connect(function()
+		local target = selectedItem or currentNode
+		local fn = target and needFn("saveinstance")
+		if fn then
+			local fname = "insp_" .. sanitizeName(target.Name) .. ".rbxm"
+			pcall(fn, target, fname)
+			ui.toast("Saved " .. fname, "success")
+		end
+	end)
+
+	ui.buttons.tp.Activated:Connect(function()
+		local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+		if not selectedItem then ui.toast("Select an item first", "error") return end
+		if not hrp then ui.toast("Character not found", "error") return end
+		local cf = selectedItem:IsA("BasePart") and selectedItem.CFrame or nil
+		if not cf and selectedItem:IsA("Model") then
+			local okB, bCf = pcall(function() return selectedItem:GetBoundingBox() end)
+			if okB then cf = bCf end
+		end
+		if cf then
+			hrp.CFrame = cf * CFrame.new(0, 4, 6)
+			ui.toast("Teleported", "success")
+		else
+			ui.toast("Item has no position", "error")
+		end
+	end)
+
+	ui.buttons.enter.Activated:Connect(function()
+		if selectedItem and hasChildren(selectedItem) then
+			navigateTo(selectedItem, true)
+			ui.showPage("explorer")
+		else
+			ui.toast("Nothing inside", "error")
+		end
+	end)
+
+	ui.buttons.close.Activated:Connect(function()
+		clearPreview()
+		stopAudioPreview()
+		clearHighlight()
 		for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
 		table.clear(conns)
-		if camConn then camConn:Disconnect() camConn = nil end
-		pcall(function() sg:Destroy() end)
-	end
-	sg.Destroying:Connect(function()
-		for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
-		if camConn then camConn:Disconnect() end
+		ui.destroy()
 	end)
 
-	setMode("view")
-	applyLayout()
-	sg.Parent = guiRoot
-
-	return {
-		-- original keys (unchanged)
-		guiRoot = guiRoot,
-		sg = sg,
-		panel = panel,
-		pathLbl = pathLbl,
-		searchBox = searchBox,
-		rootBtns = rootBtns,
-		treeFrame = treeFrame,
-		vp = vp,
-		vpCam = vpCam,
-		vpBar = vpBar,
-		srcScroll = srcScroll,
-		srcLabel = srcLabel,
-		metaBox = metaBox,
-		buttons = {
-			back = backBtn,
-			up = upBtn,
-			close = closeBtn,
-			vpTab = vpTabBtn,
-			srcTab = srcTabBtn,
-			sndPlay = sndPlayBtn,
-			sndStop = sndStopBtn,
-			anim = animBtn,
-			copySrc = copySrcBtn,
-			rot = rotBtn,
-			zoomIn = zoomIn,
-			zoomOut = zoomOut,
-			hl = hlBtn,
-			copyPath = copyPathBtn,
-			json = jsonBtn,
-			rbxm = rbxmBtn,
-			tp = tpBtn,
-			enter = enterBtn,
-		},
-
-		-- new
-		theme = Theme,
-		icons = Icons,
-		previewHint = previewHint,
-		navTabs = navTabs,
-		createRow = createRow,
-		clearTree = clearTree,
-		setEmpty = setEmpty,
-		setActiveRoot = setActiveRoot,
-		setPath = function(t) pathLbl.Text = tostring(t) end,
-		showPage = showPage,
-		setMode = setMode,
-		toast = toast,
-		isCompact = function() return state.compact end,
-		iconForClass = iconForClass,
-		relayout = applyLayout,
-		destroy = destroy,
-	}
+	rebuildTree()
 end
