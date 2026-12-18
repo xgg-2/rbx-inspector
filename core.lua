@@ -31,6 +31,7 @@ return function(buildUi)
 	local previewWorld = nil
 	local previewClone = nil
 	local previewGuiHolder = nil
+	local previewVfxLayer = nil
 	local previewCamConn = nil
 	local activeHighlight = nil
 	local autoRotate = true
@@ -125,6 +126,19 @@ return function(buildUi)
 		return string.match(tostring(raw or ""), "(%d+)")
 	end
 
+	local function safeWrite(writeFn, fname, content)
+		if type(writeFn) ~= "function" or type(content) ~= "string" then return false end
+		if pcall(writeFn, fname, content) then
+			local isFileFn = findFn("isfile")
+			if type(isFileFn) == "function" then
+				local okI, exists = pcall(isFileFn, fname)
+				if okI and exists == false then return false end
+			end
+			return true
+		end
+		return false
+	end
+
 	local function clearHighlight()
 		if activeHighlight then
 			pcall(function() activeHighlight:Destroy() end)
@@ -179,6 +193,13 @@ return function(buildUi)
 		end
 	end
 
+	local function clearVfxLayer()
+		if previewVfxLayer then
+			pcall(function() previewVfxLayer:Destroy() end)
+			previewVfxLayer = nil
+		end
+	end
+
 	local function clearPreview()
 		if previewCamConn then
 			pcall(function() previewCamConn:Disconnect() end)
@@ -193,15 +214,85 @@ return function(buildUi)
 			previewWorld = nil
 		end
 		clearGuiPreview()
+		clearVfxLayer()
 		stopAnimPreview()
 	end
 
 	local function setRightTab(tab)
 		ui.setMode(tab == "SRC" and "src" or "view")
 		if tab ~= "SRC" then
-			local hasVisual = (previewClone ~= nil) or (previewGuiHolder ~= nil)
+			local hasVisual = (previewClone ~= nil) or (previewGuiHolder ~= nil) or (previewVfxLayer ~= nil)
 			ui.previewHint.Visible = not hasVisual
 		end
+	end
+
+	local function collectEmitters(root)
+		local out = {}
+		if not root then return out end
+		if root:IsA("ParticleEmitter") then table.insert(out, root) end
+		local ok, desc = pcall(function() return root:GetDescendants() end)
+		if ok and type(desc) == "table" then
+			for _, d in ipairs(desc) do
+				if d:IsA("ParticleEmitter") then
+					table.insert(out, d)
+				end
+			end
+		end
+		return out
+	end
+
+	local function spawnVfxSimBurst(emitters, countPerEmitter)
+		local parentCard = ui.vp.Parent
+		if not parentCard or #emitters == 0 then return 0 end
+		if not previewVfxLayer or not previewVfxLayer.Parent then
+			local layer = Instance.new("Frame")
+			layer.Name = "VfxSimLayer"
+			layer.Size = UDim2.fromScale(1, 1)
+			layer.BackgroundTransparency = 1
+			layer.ZIndex = 4
+			layer.ClipsDescendants = true
+			layer.Parent = parentCard
+			previewVfxLayer = layer
+		end
+
+		local spawned = 0
+		for _, em in ipairs(emitters) do
+			local tex = tostring(safeProp(em, "Texture") or "")
+			local seq = safeProp(em, "Color")
+			local baseCol = Color3.fromRGB(140, 205, 255)
+			if typeof(seq) == "ColorSequence" and #seq.Keypoints > 0 then
+				baseCol = seq.Keypoints[1].Value
+			end
+			local n = math.clamp(countPerEmitter or 6, 2, 16)
+			for _ = 1, n do
+				spawned += 1
+				local p = Instance.new("ImageLabel")
+				p.BackgroundTransparency = 1
+				p.Image = tex ~= "" and tex or "rbxasset://textures/particles/sparkles_main.dds"
+				p.ImageColor3 = baseCol
+				p.Size = UDim2.fromOffset(18, 18)
+				p.Position = UDim2.new(0.5 + (math.random() - 0.5) * 0.45, 0, 0.5 + (math.random() - 0.5) * 0.45, 0)
+				p.AnchorPoint = Vector2.new(0.5, 0.5)
+				p.ZIndex = 4
+				p.Parent = previewVfxLayer
+				task.spawn(function()
+					local life = 0.55 + math.random() * 0.55
+					local dx = (math.random() - 0.5) * 0.35
+					local dy = -0.18 - math.random() * 0.35
+					local t0 = os.clock()
+					while p.Parent and (os.clock() - t0) < life do
+						local a = (os.clock() - t0) / life
+						p.Position = UDim2.new(p.Position.X.Scale + dx * 0.03, 0, p.Position.Y.Scale + dy * 0.03, 0)
+						p.ImageTransparency = a
+						local sz = math.floor(16 + a * 26)
+						p.Size = UDim2.fromOffset(sz, sz)
+						task.wait(0.03)
+					end
+					pcall(function() p:Destroy() end)
+				end)
+			end
+		end
+		return spawned
 	end
 
 	local function pulseVfx(root)
@@ -217,13 +308,14 @@ return function(buildUi)
 					local rate = tonumber(d.Rate) or 20
 					d:Emit(math.clamp(rate, 12, 60))
 				end)
-			elseif d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles") then
-				count += 1
-				pcall(function() d.Enabled = true end)
-			elseif d:IsA("Beam") then
+			elseif d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles") or d:IsA("Beam") then
 				count += 1
 				pcall(function() d.Enabled = true end)
 			end
+		end
+		local emitters = collectEmitters(root)
+		if #emitters > 0 then
+			spawnVfxSimBurst(emitters, 5)
 		end
 		return count
 	end
@@ -395,9 +487,12 @@ return function(buildUi)
 			if not ui.vp.Parent or not previewWorld or not ui.vp.Visible then return end
 			if autoRotate then camYaw += dt * 0.65 end
 			fxAcc += dt
-			if fxAcc >= 1.1 then
+			if fxAcc >= 1.25 then
 				fxAcc = 0
-				pulseVfx(previewWorld)
+				local emitters = collectEmitters(previewWorld)
+				if #emitters > 0 then
+					spawnVfxSimBurst(emitters, 3)
+				end
 			end
 			local r = baseRadius * camDistFactor
 			local pos = cf.Position + Vector3.new(
@@ -514,8 +609,10 @@ return function(buildUi)
 			elseif inst:IsA("ParticleEmitter") then
 				local tex = tostring(safeProp(inst, "Texture") or "")
 				local rate = tonumber(safeProp(inst, "Rate")) or 20
+				local lightEm = tonumber(safeProp(inst, "LightEmission")) or 0
 				if tex ~= "" then table.insert(props, string.format('<Content name="Texture"><url>%s</url></Content>', xmlEscape(tex))) end
 				table.insert(props, string.format('<float name="Rate">%s</float>', tostring(rate)))
+				table.insert(props, string.format('<float name="LightEmission">%s</float>', tostring(lightEm)))
 			end
 
 			local kidsXml = {}
@@ -538,6 +635,87 @@ return function(buildUi)
 		return '<?xml version="1.0" encoding="utf-8"?><roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" version="4">'
 			.. serializeItem(root)
 			.. "</roblox>"
+	end
+
+	local function exportInstanceBundle(target, includeAssets)
+		local writeFn = findFn("writefile")
+		local base = sanitizeName(target.Name)
+		local saved = {}
+
+		local rbxmName = "insp_" .. base .. ".rbxm"
+		if trySaveRbxm(target, rbxmName) then
+			table.insert(saved, rbxmName)
+		end
+
+		if writeFn then
+			local xml = buildRbxmx(target)
+			local xmlName = "insp_" .. base .. ".rbxmx"
+			if safeWrite(writeFn, xmlName, xml) then
+				table.insert(saved, xmlName)
+			else
+				local fallbackXml = "insp_" .. base .. ".rbxmx.txt"
+				if safeWrite(writeFn, fallbackXml, xml) then
+					table.insert(saved, fallbackXml)
+				end
+			end
+
+			local assets = {}
+			local seen = {}
+			local function addAsset(kind, inst, raw)
+				local s = tostring(raw or "")
+				if s == "" or seen[s] then return end
+				seen[s] = true
+				table.insert(assets, {
+					kind = kind,
+					name = inst.Name,
+					class = inst.ClassName,
+					id = extractAssetId(s),
+					raw = s,
+				})
+			end
+
+			local props = { "SoundId", "AnimationId", "MeshId", "TextureId", "TextureID", "Texture", "Image" }
+			local list = { target }
+			local okD, desc = pcall(function() return target:GetDescendants() end)
+			if okD and type(desc) == "table" then
+				for _, d in ipairs(desc) do table.insert(list, d) end
+			end
+			for _, inst in ipairs(list) do
+				for _, p in ipairs(props) do
+					local v = safeProp(inst, p)
+					if v ~= nil and tostring(v) ~= "" then
+						addAsset(p, inst, v)
+					end
+				end
+			end
+
+			if includeAssets and #assets > 0 then
+				local lines = {}
+				for _, a in ipairs(assets) do
+					table.insert(lines, string.format("[%s] %s (%s) -> %s", a.kind, a.name, a.class, a.raw))
+				end
+				local txtName = "assets_" .. base .. ".txt"
+				if safeWrite(writeFn, txtName, table.concat(lines, "\n")) then
+					table.insert(saved, txtName)
+				end
+			end
+
+			local payload = {
+				name = target.Name,
+				class = target.ClassName,
+				path = safeFullName(target),
+				assets = assets,
+			}
+			local okE, enc = pcall(function() return HttpService:JSONEncode(payload) end)
+			if okE then
+				local jsonName = "insp_" .. base .. ".json"
+				if safeWrite(writeFn, jsonName, enc) then
+					table.insert(saved, jsonName)
+				end
+			end
+		end
+
+		return saved
 	end
 
 	local rebuildTree
@@ -767,64 +945,13 @@ return function(buildUi)
 	ui.buttons.download.Activated:Connect(function()
 		ui.setModalOpen(false)
 		local target = selectedItem or currentNode
-		local writeFn = needFn("writefile")
-		if not target or not writeFn then return end
-
-		local rawAsset = tostring(safeProp(target, "SoundId") or safeProp(target, "AnimationId") or safeProp(target, "MeshId") or safeProp(target, "TextureId") or "")
-		local assetId = extractAssetId(rawAsset)
-		local saved = {}
-
-		if target:IsA("Sound") and assetId then
-			local httpFn = getHttpFn()
-			if httpFn then
-				local okR, resp = pcall(httpFn, { Url = "https://assetdelivery.roblox.com/v1/asset/?id=" .. assetId, Method = "GET" })
-				if okR and type(resp) == "table" and type(resp.Body) == "string" and #resp.Body > 64 then
-					local fname = "snd_" .. sanitizeName(target.Name) .. "_" .. assetId .. ".ogg"
-					if pcall(writeFn, fname, resp.Body) then
-						table.insert(saved, fname)
-					end
-				end
-			end
-		end
-
-		local rbxmName = "asset_" .. sanitizeName(target.Name) .. ".rbxm"
-		if trySaveRbxm(target, rbxmName) then
-			table.insert(saved, rbxmName)
+		if not target then return end
+		local saved = exportInstanceBundle(target, true)
+		if #saved > 0 then
+			ui.toast("Saved: " .. table.concat(saved, ", "), "success")
 		else
-			local xmlName = "asset_" .. sanitizeName(target.Name) .. ".rbxmx"
-			if pcall(writeFn, xmlName, buildRbxmx(target)) then
-				table.insert(saved, xmlName)
-			end
+			ui.toast("Download blocked by executor", "error")
 		end
-
-		local vfxList = {}
-		for _, d in ipairs(target:GetDescendants()) do
-			if d:IsA("ParticleEmitter") then
-				table.insert(vfxList, {
-					name = d.Name,
-					texture = tostring(safeProp(d, "Texture") or ""),
-					rate = tonumber(safeProp(d, "Rate")) or 0,
-				})
-			end
-		end
-
-		local meta = {
-			name = target.Name,
-			class = target.ClassName,
-			path = safeFullName(target),
-			asset = rawAsset,
-			assetId = assetId,
-			vfx = vfxList,
-		}
-		local okE, enc = pcall(function() return HttpService:JSONEncode(meta) end)
-		if okE then
-			local jsonName = "meta_" .. sanitizeName(target.Name) .. ".json"
-			if pcall(writeFn, jsonName, enc) then
-				table.insert(saved, jsonName)
-			end
-		end
-
-		ui.toast(#saved > 0 and ("Saved: " .. table.concat(saved, ", ")) or "Download failed", #saved > 0 and "success" or "error")
 	end)
 
 	ui.buttons.copyPath.Activated:Connect(function()
@@ -840,8 +967,8 @@ return function(buildUi)
 	ui.buttons.json.Activated:Connect(function()
 		ui.setModalOpen(false)
 		local target = selectedItem or currentNode
-		local fn = target and needFn("writefile")
-		if not fn then return end
+		local fn = needFn("writefile")
+		if not target or not fn then return end
 		local items = {}
 		for _, d in ipairs(target:GetDescendants()) do
 			if d:IsA("MeshPart") or d:IsA("SpecialMesh") or d:IsA("Sound") or d:IsA("Animation") or d:IsA("ParticleEmitter") or d:IsA("Fire") or d:IsA("Smoke") then
@@ -858,8 +985,11 @@ return function(buildUi)
 		local okE, enc = pcall(function() return HttpService:JSONEncode(items) end)
 		if okE then
 			local fname = "insp_" .. sanitizeName(target.Name) .. ".json"
-			pcall(fn, fname, enc)
-			ui.toast("Saved " .. fname, "success")
+			if safeWrite(fn, fname, enc) then
+				ui.toast("Saved " .. fname, "success")
+			else
+				ui.toast("JSON write failed", "error")
+			end
 		else
 			ui.toast("JSON encode failed", "error")
 		end
@@ -868,21 +998,13 @@ return function(buildUi)
 	ui.buttons.rbxm.Activated:Connect(function()
 		ui.setModalOpen(false)
 		local target = selectedItem or currentNode
-		local writeFn = needFn("writefile")
 		if not target then return end
-		local rbxmName = "insp_" .. sanitizeName(target.Name) .. ".rbxm"
-		if trySaveRbxm(target, rbxmName) then
-			ui.toast("Saved " .. rbxmName, "success")
-			return
+		local saved = exportInstanceBundle(target, false)
+		if #saved > 0 then
+			ui.toast("Saved: " .. table.concat(saved, ", "), "success")
+		else
+			ui.toast("Export blocked by executor", "error")
 		end
-		if writeFn then
-			local xmlName = "insp_" .. sanitizeName(target.Name) .. ".rbxmx"
-			if pcall(writeFn, xmlName, buildRbxmx(target)) then
-				ui.toast("Saved XML " .. xmlName, "success")
-				return
-			end
-		end
-		ui.toast("saveinstance not supported", "error")
 	end)
 
 	ui.buttons.tp.Activated:Connect(function()
