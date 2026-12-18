@@ -28,6 +28,7 @@ return function(buildUi)
 	local historyStack = {}
 	local rowMap = {}
 	local shownLimit = MAX_ROWS
+	local previewWorld = nil
 	local previewClone = nil
 	local previewCamConn = nil
 	local activeHighlight = nil
@@ -44,9 +45,6 @@ return function(buildUi)
 	local conns = {}
 	local function track(c) conns[#conns + 1] = c return c end
 
-	----------------------------------------------------------------
-	-- helpers
-	----------------------------------------------------------------
 	local function safeFullName(inst)
 		local ok, n = pcall(function() return inst:GetFullName() end)
 		return ok and n or tostring(inst and inst.Name or "nil")
@@ -124,10 +122,13 @@ return function(buildUi)
 			pcall(function() previewClone:Destroy() end)
 			previewClone = nil
 		end
+		if previewWorld then
+			pcall(function() previewWorld:Destroy() end)
+			previewWorld = nil
+		end
 		stopAnimPreview()
 	end
 
-	-- "VP" | "SRC"  (UI handles segment style + viewport controls)
 	local function setRightTab(tab)
 		ui.setMode(tab == "SRC" and "src" or "view")
 		if tab ~= "SRC" then
@@ -135,7 +136,6 @@ return function(buildUi)
 		end
 	end
 
-	-- returns a executor function or shows a toast if it's missing
 	local function needFn(name)
 		local fn = rawget(_G, name) or (getfenv and getfenv()[name])
 		if type(fn) ~= "function" then
@@ -143,6 +143,44 @@ return function(buildUi)
 			return nil
 		end
 		return fn
+	end
+
+	local function getHttpFn()
+		for _, k in ipairs({ "request", "http_request" }) do
+			local fn = rawget(_G, k) or (getfenv and getfenv()[k])
+			if type(fn) == "function" then return fn end
+		end
+		local ok, syn = pcall(function() return rawget(_G, "syn") end)
+		if ok and type(syn) == "table" and type(syn.request) == "function" then
+			return syn.request
+		end
+		return nil
+	end
+
+	local function extractAssetId(raw)
+		local s = tostring(raw or "")
+		local num = string.match(s, "(%d+)")
+		return num
+	end
+
+	local function pulseVfx(root)
+		if not root then return 0 end
+		local count = 0
+		local ok, desc = pcall(function() return root:GetDescendants() end)
+		if not ok or type(desc) ~= "table" then return 0 end
+		for _, d in ipairs(desc) do
+			if d:IsA("ParticleEmitter") then
+				count += 1
+				pcall(function()
+					d.Enabled = true
+					d:Emit(math.clamp(tonumber(d.Rate) or 16, 8, 45))
+				end)
+			elseif d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles") then
+				count += 1
+				pcall(function() d.Enabled = true end)
+			end
+		end
+		return count
 	end
 
 	local function findAnimatorIn(root)
@@ -177,9 +215,6 @@ return function(buildUi)
 		return "-- Source unavailable on client"
 	end
 
-	----------------------------------------------------------------
-	-- preview / source
-	----------------------------------------------------------------
 	local function buildPreview(inst)
 		clearPreview()
 		for _, ch in ipairs(ui.vp:GetChildren()) do
@@ -197,35 +232,62 @@ return function(buildUi)
 			ui.previewHint.Visible = true
 			return
 		end
-		previewClone = clone
-		clone.Parent = ui.vp
-		ui.previewHint.Visible = false
 
-		local cf, size
-		if clone:IsA("Model") then
-			local okB, bCf, bSize = pcall(function() return clone:GetBoundingBox() end)
-			if okB then cf, size = bCf, bSize end
-		elseif clone:IsA("BasePart") then
-			cf, size = clone.CFrame, clone.Size
-		end
+		local world = Instance.new("WorldModel")
+		world.Parent = ui.vp
+		previewWorld = world
 
-		if cf and size then
-			local baseRadius = math.max(size.Magnitude * 0.65, 2.5)
-			previewCamConn = RunService.RenderStepped:Connect(function(dt)
-				if not ui.vp.Parent or not previewClone or not ui.vp.Visible then return end
-				if autoRotate then camYaw += dt * 0.75 end
-				local r = baseRadius * camDistFactor
-				local pos = cf.Position + Vector3.new(
-					math.cos(camYaw) * math.cos(camPitch) * r,
-					math.sin(camPitch) * r,
-					math.sin(camYaw) * math.cos(camPitch) * r
-				)
-				ui.vpCam.CFrame = CFrame.lookAt(pos, cf.Position)
-			end)
+		local targetToMount = clone
+		if clone:IsA("ParticleEmitter") or clone:IsA("Fire") or clone:IsA("Smoke") or clone:IsA("Sparkles") or clone:IsA("Beam") or clone:IsA("Attachment") then
+			local anchor = Instance.new("Part")
+			anchor.Name = "VfxAnchor"
+			anchor.Size = Vector3.new(1, 1, 1)
+			anchor.Transparency = 1
+			anchor.Anchored = true
+			anchor.CanCollide = false
+			anchor.Parent = world
+			if clone:IsA("Attachment") then
+				clone.Parent = anchor
+			else
+				local att = Instance.new("Attachment")
+				att.Parent = anchor
+				clone.Parent = att
+			end
+			targetToMount = anchor
 		else
-			ui.previewHint.Text = "🚫  Nothing to render"
-			ui.previewHint.Visible = true
+			clone.Parent = world
 		end
+
+		previewClone = targetToMount
+		ui.previewHint.Visible = false
+		pulseVfx(world)
+
+		local cf, size = CFrame.new(), Vector3.new(4, 4, 4)
+		if targetToMount:IsA("Model") then
+			local okB, bCf, bSize = pcall(function() return targetToMount:GetBoundingBox() end)
+			if okB and bSize.Magnitude > 0.01 then cf, size = bCf, bSize end
+		elseif targetToMount:IsA("BasePart") then
+			cf, size = targetToMount.CFrame, targetToMount.Size
+		end
+
+		local baseRadius = math.max(size.Magnitude * 0.72, 3.0)
+		local fxAcc = 0
+		previewCamConn = RunService.RenderStepped:Connect(function(dt)
+			if not ui.vp.Parent or not previewWorld or not ui.vp.Visible then return end
+			if autoRotate then camYaw += dt * 0.65 end
+			fxAcc += dt
+			if fxAcc >= 1.4 then
+				fxAcc = 0
+				pulseVfx(previewWorld)
+			end
+			local r = baseRadius * camDistFactor
+			local pos = cf.Position + Vector3.new(
+				math.cos(camYaw) * math.cos(camPitch) * r,
+				math.sin(camPitch) * r,
+				math.sin(camYaw) * math.cos(camPitch) * r
+			)
+			ui.vpCam.CFrame = CFrame.lookAt(pos, cf.Position)
+		end)
 	end
 
 	local function loadScriptSource(inst)
@@ -236,7 +298,7 @@ return function(buildUi)
 			return false
 		end
 		currentSourceText = src
-		ui.srcLabel.Text = src -- UI sizes the canvas automatically now
+		ui.srcLabel.Text = src
 		ui.srcScroll.CanvasPosition = Vector2.new(0, 0)
 		setRightTab("SRC")
 		return true
@@ -250,7 +312,7 @@ return function(buildUi)
 	local function inspectItem(inst)
 		local old = selectedItem
 		selectedItem = inst
-		markSelected(old, inst) -- no tree rebuild => scroll position is kept
+		markSelected(old, inst)
 
 		if not inst then
 			ui.metaBox.Text = "No selection"
@@ -260,7 +322,7 @@ return function(buildUi)
 			return
 		end
 
-		local meshes, parts, scripts, sounds, anims = 0, 0, 0, 0, 0
+		local meshes, parts, scripts, sounds, anims, vfx = 0, 0, 0, 0, 0, 0
 		local okD, desc = pcall(function() return inst:GetDescendants() end)
 		if okD and type(desc) == "table" then
 			for _, d in ipairs(desc) do
@@ -269,14 +331,13 @@ return function(buildUi)
 				if d:IsA("LuaSourceContainer") then scripts += 1 end
 				if d:IsA("Sound") then sounds += 1 end
 				if d:IsA("Animation") then anims += 1 end
+				if d:IsA("ParticleEmitter") or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles") or d:IsA("Beam") then vfx += 1 end
 			end
 		end
 		local asset = tostring(safeProp(inst, "SoundId") or safeProp(inst, "AnimationId") or safeProp(inst, "MeshId") or safeProp(inst, "TextureId") or "")
 		local lines = {
-			"Name: " .. tostring(inst.Name),
-			"Class: " .. tostring(inst.ClassName),
-			"Path: " .. safeFullName(inst),
-			string.format("Parts %d · Meshes %d · Scripts %d · Sounds %d · Anims %d", parts, meshes, scripts, sounds, anims),
+			"Name: " .. tostring(inst.Name) .. " | Class: " .. tostring(inst.ClassName),
+			string.format("P:%d · M:%d · S:%d · SND:%d · ANM:%d · VFX:%d", parts, meshes, scripts, sounds, anims, vfx),
 		}
 		if asset ~= "" then table.insert(lines, "Asset: " .. asset) end
 		ui.metaBox.Text = table.concat(lines, "\n")
@@ -291,9 +352,6 @@ return function(buildUi)
 		applyHighlight(inst)
 	end
 
-	----------------------------------------------------------------
-	-- tree
-	----------------------------------------------------------------
 	local rebuildTree
 
 	local function navigateTo(node, pushHistory)
@@ -364,9 +422,6 @@ return function(buildUi)
 		end
 	end
 
-	----------------------------------------------------------------
-	-- viewport input (mouse drag, touch drag, wheel zoom)
-	----------------------------------------------------------------
 	do
 		local dragInput, lastPos = nil, nil
 		ui.vp.InputBegan:Connect(function(input)
@@ -397,9 +452,6 @@ return function(buildUi)
 		end))
 	end
 
-	----------------------------------------------------------------
-	-- buttons
-	----------------------------------------------------------------
 	for i, entry in ipairs(ui.rootBtns) do
 		entry.button.Activated:Connect(function()
 			selectedItem = nil
@@ -440,7 +492,13 @@ return function(buildUi)
 	end)
 	ui.buttons.vpTab.Activated:Connect(function() setRightTab("VP") end)
 
+	ui.buttons.fx.Activated:Connect(function()
+		local n = pulseVfx(previewWorld or selectedItem)
+		ui.toast(n > 0 and ("Pulsed " .. tostring(n) .. " VFX") or "No VFX found", n > 0 and "success" or "error")
+	end)
+
 	ui.buttons.copySrc.Activated:Connect(function()
+		ui.setModalOpen(false)
 		if currentSourceText == "" then ui.toast("No source loaded", "error") return end
 		local fn = needFn("setclipboard")
 		if fn then
@@ -460,6 +518,7 @@ return function(buildUi)
 	end)
 
 	ui.buttons.sndPlay.Activated:Connect(function()
+		ui.setModalOpen(false)
 		stopAudioPreview()
 		local inst = selectedItem or currentNode
 		local targetSound = inst and inst:IsA("Sound") and inst or nil
@@ -481,11 +540,13 @@ return function(buildUi)
 	end)
 
 	ui.buttons.sndStop.Activated:Connect(function()
+		ui.setModalOpen(false)
 		stopAudioPreview()
 		ui.toast("Sound stopped")
 	end)
 
 	ui.buttons.anim.Activated:Connect(function()
+		ui.setModalOpen(false)
 		if animPlaying then stopAnimPreview() ui.toast("Animation stopped") return end
 		local inst = selectedItem or currentNode
 		local targetAnim = inst and inst:IsA("Animation") and inst or nil
@@ -510,7 +571,60 @@ return function(buildUi)
 		end
 	end)
 
+	ui.buttons.download.Activated:Connect(function()
+		ui.setModalOpen(false)
+		local target = selectedItem or currentNode
+		local writeFn = needFn("writefile")
+		if not target or not writeFn then return end
+
+		local rawAsset = tostring(safeProp(target, "SoundId") or safeProp(target, "AnimationId") or safeProp(target, "MeshId") or safeProp(target, "TextureId") or "")
+		local assetId = extractAssetId(rawAsset)
+		local savedAny = false
+
+		if target:IsA("Sound") and assetId then
+			local httpFn = getHttpFn()
+			if httpFn then
+				local okR, resp = pcall(httpFn, { Url = "https://assetdelivery.roblox.com/v1/asset/?id=" .. assetId, Method = "GET" })
+				if okR and type(resp) == "table" and type(resp.Body) == "string" and #resp.Body > 64 then
+					local fname = "snd_" .. sanitizeName(target.Name) .. "_" .. assetId .. ".ogg"
+					if pcall(writeFn, fname, resp.Body) then
+						savedAny = true
+						ui.toast("Saved " .. fname, "success")
+					end
+				end
+			end
+		end
+
+		local saveInstFn = rawget(_G, "saveinstance") or (getfenv and getfenv()["saveinstance"])
+		if type(saveInstFn) == "function" then
+			local rbxmName = "asset_" .. sanitizeName(target.Name) .. ".rbxm"
+			if pcall(saveInstFn, target, rbxmName) then
+				savedAny = true
+			end
+		end
+
+		local meta = {
+			name = target.Name,
+			class = target.ClassName,
+			path = safeFullName(target),
+			asset = rawAsset,
+			assetId = assetId,
+		}
+		local okE, enc = pcall(function() return HttpService:JSONEncode(meta) end)
+		if okE then
+			local jsonName = "meta_" .. sanitizeName(target.Name) .. ".json"
+			if pcall(writeFn, jsonName, enc) then
+				if not savedAny then
+					ui.toast("Saved " .. jsonName, "success")
+				else
+					ui.toast("Exported asset + JSON", "success")
+				end
+			end
+		end
+	end)
+
 	ui.buttons.copyPath.Activated:Connect(function()
+		ui.setModalOpen(false)
 		local target = selectedItem or currentNode
 		local fn = target and needFn("setclipboard")
 		if fn then
@@ -520,12 +634,13 @@ return function(buildUi)
 	end)
 
 	ui.buttons.json.Activated:Connect(function()
+		ui.setModalOpen(false)
 		local target = selectedItem or currentNode
 		local fn = target and needFn("writefile")
 		if not fn then return end
 		local items = {}
 		for _, d in ipairs(target:GetDescendants()) do
-			if d:IsA("MeshPart") or d:IsA("SpecialMesh") or d:IsA("Sound") or d:IsA("Animation") then
+			if d:IsA("MeshPart") or d:IsA("SpecialMesh") or d:IsA("Sound") or d:IsA("Animation") or d:IsA("ParticleEmitter") or d:IsA("Fire") or d:IsA("Smoke") then
 				table.insert(items, {
 					class = d.ClassName,
 					path = safeFullName(d),
@@ -547,6 +662,7 @@ return function(buildUi)
 	end)
 
 	ui.buttons.rbxm.Activated:Connect(function()
+		ui.setModalOpen(false)
 		local target = selectedItem or currentNode
 		local fn = target and needFn("saveinstance")
 		if fn then
@@ -557,6 +673,7 @@ return function(buildUi)
 	end)
 
 	ui.buttons.tp.Activated:Connect(function()
+		ui.setModalOpen(false)
 		local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
 		if not selectedItem then ui.toast("Select an item first", "error") return end
 		if not hrp then ui.toast("Character not found", "error") return end
@@ -574,6 +691,7 @@ return function(buildUi)
 	end)
 
 	ui.buttons.enter.Activated:Connect(function()
+		ui.setModalOpen(false)
 		if selectedItem and hasChildren(selectedItem) then
 			navigateTo(selectedItem, true)
 			ui.showPage("explorer")
