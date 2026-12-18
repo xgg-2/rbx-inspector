@@ -30,6 +30,7 @@ return function(buildUi)
 	local shownLimit = MAX_ROWS
 	local previewWorld = nil
 	local previewClone = nil
+	local previewGuiHolder = nil
 	local previewCamConn = nil
 	local activeHighlight = nil
 	local autoRotate = true
@@ -44,6 +45,50 @@ return function(buildUi)
 
 	local conns = {}
 	local function track(c) conns[#conns + 1] = c return c end
+
+	local function getEnvTable()
+		local okG, env = pcall(function()
+			local fn = rawget(_G, "getgenv") or (type(getgenv) == "function" and getgenv or nil)
+			return type(fn) == "function" and fn() or nil
+		end)
+		return (okG and type(env) == "table") and env or nil
+	end
+
+	local function findFn(name)
+		local env = getEnvTable()
+		if env and type(env[name]) == "function" then return env[name] end
+		local g = rawget(_G, name)
+		if type(g) == "function" then return g end
+		if getfenv then
+			local ok, fe = pcall(getfenv)
+			if ok and type(fe) == "table" and type(fe[name]) == "function" then
+				return fe[name]
+			end
+		end
+		return nil
+	end
+
+	local function needFn(name)
+		local fn = findFn(name)
+		if not fn then
+			ui.toast(name .. " not supported", "error")
+			return nil
+		end
+		return fn
+	end
+
+	local function getHttpFn()
+		for _, k in ipairs({ "request", "http_request" }) do
+			local fn = findFn(k)
+			if fn then return fn end
+		end
+		local env = getEnvTable()
+		local syn = (env and env.syn) or rawget(_G, "syn")
+		if type(syn) == "table" and type(syn.request) == "function" then
+			return syn.request
+		end
+		return nil
+	end
 
 	local function safeFullName(inst)
 		local ok, n = pcall(function() return inst:GetFullName() end)
@@ -61,9 +106,23 @@ return function(buildUi)
 		return s ~= "" and s or "item"
 	end
 
+	local function xmlEscape(s)
+		s = tostring(s or "")
+		s = string.gsub(s, "&", "&amp;")
+		s = string.gsub(s, "<", "&lt;")
+		s = string.gsub(s, ">", "&gt;")
+		s = string.gsub(s, '"', "&quot;")
+		s = string.gsub(s, "'", "&apos;")
+		return s
+	end
+
 	local function hasChildren(inst)
 		local ok, res = pcall(function() return #inst:GetChildren() > 0 end)
 		return ok and res
+	end
+
+	local function extractAssetId(raw)
+		return string.match(tostring(raw or ""), "(%d+)")
 	end
 
 	local function clearHighlight()
@@ -113,6 +172,13 @@ return function(buildUi)
 		animPlaying = false
 	end
 
+	local function clearGuiPreview()
+		if previewGuiHolder then
+			pcall(function() previewGuiHolder:Destroy() end)
+			previewGuiHolder = nil
+		end
+	end
+
 	local function clearPreview()
 		if previewCamConn then
 			pcall(function() previewCamConn:Disconnect() end)
@@ -126,41 +192,16 @@ return function(buildUi)
 			pcall(function() previewWorld:Destroy() end)
 			previewWorld = nil
 		end
+		clearGuiPreview()
 		stopAnimPreview()
 	end
 
 	local function setRightTab(tab)
 		ui.setMode(tab == "SRC" and "src" or "view")
 		if tab ~= "SRC" then
-			ui.previewHint.Visible = (previewClone == nil)
+			local hasVisual = (previewClone ~= nil) or (previewGuiHolder ~= nil)
+			ui.previewHint.Visible = not hasVisual
 		end
-	end
-
-	local function needFn(name)
-		local fn = rawget(_G, name) or (getfenv and getfenv()[name])
-		if type(fn) ~= "function" then
-			ui.toast(name .. " not supported", "error")
-			return nil
-		end
-		return fn
-	end
-
-	local function getHttpFn()
-		for _, k in ipairs({ "request", "http_request" }) do
-			local fn = rawget(_G, k) or (getfenv and getfenv()[k])
-			if type(fn) == "function" then return fn end
-		end
-		local ok, syn = pcall(function() return rawget(_G, "syn") end)
-		if ok and type(syn) == "table" and type(syn.request) == "function" then
-			return syn.request
-		end
-		return nil
-	end
-
-	local function extractAssetId(raw)
-		local s = tostring(raw or "")
-		local num = string.match(s, "(%d+)")
-		return num
 	end
 
 	local function pulseVfx(root)
@@ -173,9 +214,13 @@ return function(buildUi)
 				count += 1
 				pcall(function()
 					d.Enabled = true
-					d:Emit(math.clamp(tonumber(d.Rate) or 16, 8, 45))
+					local rate = tonumber(d.Rate) or 20
+					d:Emit(math.clamp(rate, 12, 60))
 				end)
 			elseif d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles") then
+				count += 1
+				pcall(function() d.Enabled = true end)
+			elseif d:IsA("Beam") then
 				count += 1
 				pcall(function() d.Enabled = true end)
 			end
@@ -207,12 +252,59 @@ return function(buildUi)
 		if not inst or not inst:IsA("LuaSourceContainer") then return nil end
 		local okS, src = pcall(function() return inst.Source end)
 		if okS and type(src) == "string" and src ~= "" then return src end
-		local dec = rawget(_G, "decompile") or (type(decompile) == "function" and decompile or nil)
-		if type(dec) == "function" then
+		local dec = findFn("decompile")
+		if dec then
 			local okD, res = pcall(dec, inst)
 			if okD and type(res) == "string" and res ~= "" then return res end
 		end
 		return "-- Source unavailable on client"
+	end
+
+	local function buildGuiPreview(inst)
+		clearGuiPreview()
+		local parentCard = ui.vp.Parent
+		if not parentCard then return false end
+
+		local holder = Instance.new("Frame")
+		holder.Name = "GuiPreviewHolder"
+		holder.Size = UDim2.fromScale(1, 1)
+		holder.BackgroundColor3 = Color3.fromRGB(16, 19, 27)
+		holder.BorderSizePixel = 0
+		holder.ZIndex = 4
+		holder.ClipsDescendants = true
+		holder.Parent = parentCard
+		previewGuiHolder = holder
+
+		local okC, cloned = pcall(function() return inst:Clone() end)
+		if not okC or not cloned then
+			holder:Destroy()
+			previewGuiHolder = nil
+			return false
+		end
+
+		if cloned:IsA("LayerCollector") then
+			for _, ch in ipairs(cloned:GetChildren()) do
+				if ch:IsA("GuiObject") then
+					ch.Parent = holder
+				end
+			end
+			cloned:Destroy()
+		elseif cloned:IsA("GuiObject") then
+			cloned.Parent = holder
+		else
+			holder:Destroy()
+			previewGuiHolder = nil
+			return false
+		end
+
+		for _, d in ipairs(holder:GetDescendants()) do
+			if d:IsA("LocalScript") or d:IsA("Script") then
+				pcall(function() d:Destroy() end)
+			end
+		end
+
+		ui.previewHint.Visible = false
+		return true
 	end
 
 	local function buildPreview(inst)
@@ -226,11 +318,23 @@ return function(buildUi)
 			return
 		end
 
+		if inst:IsA("GuiObject") or inst:IsA("LayerCollector") then
+			if buildGuiPreview(inst) then
+				return
+			end
+		end
+
 		local ok, clone = pcall(function() return inst:Clone() end)
 		if not ok or not clone then
 			ui.previewHint.Text = "🚫  No preview for this item"
 			ui.previewHint.Visible = true
 			return
+		end
+
+		for _, d in ipairs(clone:GetDescendants()) do
+			if d:IsA("Script") or d:IsA("LocalScript") then
+				pcall(function() d:Destroy() end)
+			end
 		end
 
 		local world = Instance.new("WorldModel")
@@ -258,6 +362,21 @@ return function(buildUi)
 			clone.Parent = world
 		end
 
+		for _, d in ipairs(targetToMount:GetDescendants()) do
+			if d:IsA("BasePart") then
+				pcall(function()
+					d.Anchored = true
+					d.CanCollide = false
+				end)
+			end
+		end
+		if targetToMount:IsA("BasePart") then
+			pcall(function()
+				targetToMount.Anchored = true
+				targetToMount.CanCollide = false
+			end)
+		end
+
 		previewClone = targetToMount
 		ui.previewHint.Visible = false
 		pulseVfx(world)
@@ -276,7 +395,7 @@ return function(buildUi)
 			if not ui.vp.Parent or not previewWorld or not ui.vp.Visible then return end
 			if autoRotate then camYaw += dt * 0.65 end
 			fxAcc += dt
-			if fxAcc >= 1.4 then
+			if fxAcc >= 1.1 then
 				fxAcc = 0
 				pulseVfx(previewWorld)
 			end
@@ -350,6 +469,75 @@ return function(buildUi)
 			buildPreview(inst)
 		end
 		applyHighlight(inst)
+	end
+
+	local function trySaveRbxm(target, fname)
+		local saveFn = findFn("saveinstance")
+		if not saveFn then return false end
+		if pcall(saveFn, target, fname) then return true end
+		if pcall(saveFn, target, { FilePath = fname }) then return true end
+		if pcall(saveFn, target, { Mode = "optimized", FilePath = fname }) then return true end
+		return false
+	end
+
+	local function buildRbxmx(root)
+		local referentCounter = 0
+		local function nextRef()
+			referentCounter += 1
+			return "RBX" .. tostring(referentCounter)
+		end
+
+		local function serializeItem(inst)
+			local ref = nextRef()
+			local cls = inst.ClassName
+			local name = xmlEscape(inst.Name)
+			local props = {
+				string.format('<string name="Name">%s</string>', name),
+			}
+
+			if inst:IsA("MeshPart") then
+				local meshId = tostring(safeProp(inst, "MeshId") or "")
+				local texId = tostring(safeProp(inst, "TextureID") or safeProp(inst, "TextureId") or "")
+				if meshId ~= "" then table.insert(props, string.format('<Content name="MeshId"><url>%s</url></Content>', xmlEscape(meshId))) end
+				if texId ~= "" then table.insert(props, string.format('<Content name="TextureID"><url>%s</url></Content>', xmlEscape(texId))) end
+			elseif inst:IsA("SpecialMesh") then
+				local meshId = tostring(safeProp(inst, "MeshId") or "")
+				local texId = tostring(safeProp(inst, "TextureId") or "")
+				if meshId ~= "" then table.insert(props, string.format('<Content name="MeshId"><url>%s</url></Content>', xmlEscape(meshId))) end
+				if texId ~= "" then table.insert(props, string.format('<Content name="TextureId"><url>%s</url></Content>', xmlEscape(texId))) end
+			elseif inst:IsA("Sound") then
+				local sid = tostring(safeProp(inst, "SoundId") or "")
+				if sid ~= "" then table.insert(props, string.format('<Content name="SoundId"><url>%s</url></Content>', xmlEscape(sid))) end
+			elseif inst:IsA("Animation") then
+				local aid = tostring(safeProp(inst, "AnimationId") or "")
+				if aid ~= "" then table.insert(props, string.format('<Content name="AnimationId"><url>%s</url></Content>', xmlEscape(aid))) end
+			elseif inst:IsA("ParticleEmitter") then
+				local tex = tostring(safeProp(inst, "Texture") or "")
+				local rate = tonumber(safeProp(inst, "Rate")) or 20
+				if tex ~= "" then table.insert(props, string.format('<Content name="Texture"><url>%s</url></Content>', xmlEscape(tex))) end
+				table.insert(props, string.format('<float name="Rate">%s</float>', tostring(rate)))
+			end
+
+			local kidsXml = {}
+			local okK, kids = pcall(function() return inst:GetChildren() end)
+			if okK and type(kids) == "table" then
+				for _, ch in ipairs(kids) do
+					table.insert(kidsXml, serializeItem(ch))
+				end
+			end
+
+			return string.format(
+				'<Item class="%s" referent="%s"><Properties>%s</Properties>%s</Item>',
+				xmlEscape(cls),
+				ref,
+				table.concat(props),
+				table.concat(kidsXml)
+			)
+		end
+
+		return '<?xml version="1.0" encoding="utf-8"?><roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" version="4">'
+			.. serializeItem(root)
+			.. "</roblox>"
 	end
 
 	local rebuildTree
@@ -558,14 +746,19 @@ return function(buildUi)
 		local aid = targetAnim and tostring(safeProp(targetAnim, "AnimationId") or "") or ""
 		if aid == "" then ui.toast("No AnimationId found", "error") return end
 		local animator = findAnimatorIn(inst) or (inst and inst.Parent and findAnimatorIn(inst.Parent)) or findAnimatorIn(currentNode)
-		if not animator then ui.toast("No Animator available", "error") return end
+		if not animator then ui.toast("No Animator on body (client/owner lock)", "error") return end
 		local ok, track_ = pcall(function() return animator:LoadAnimation(targetAnim) end)
 		if ok and track_ then
 			track_.Looped = true
 			pcall(function() track_:Play() end)
 			activeAnimTrack = track_
 			animPlaying = true
-			ui.toast("Animation playing", "success")
+			local len = tonumber(track_.Length) or 0
+			if len <= 0 then
+				ui.toast("Anim started (may be owner-locked)", "error")
+			else
+				ui.toast(string.format("Anim playing (%.2fs)", len), "success")
+			end
 		else
 			ui.toast("Couldn't load animation", "error")
 		end
@@ -579,7 +772,7 @@ return function(buildUi)
 
 		local rawAsset = tostring(safeProp(target, "SoundId") or safeProp(target, "AnimationId") or safeProp(target, "MeshId") or safeProp(target, "TextureId") or "")
 		local assetId = extractAssetId(rawAsset)
-		local savedAny = false
+		local saved = {}
 
 		if target:IsA("Sound") and assetId then
 			local httpFn = getHttpFn()
@@ -588,18 +781,30 @@ return function(buildUi)
 				if okR and type(resp) == "table" and type(resp.Body) == "string" and #resp.Body > 64 then
 					local fname = "snd_" .. sanitizeName(target.Name) .. "_" .. assetId .. ".ogg"
 					if pcall(writeFn, fname, resp.Body) then
-						savedAny = true
-						ui.toast("Saved " .. fname, "success")
+						table.insert(saved, fname)
 					end
 				end
 			end
 		end
 
-		local saveInstFn = rawget(_G, "saveinstance") or (getfenv and getfenv()["saveinstance"])
-		if type(saveInstFn) == "function" then
-			local rbxmName = "asset_" .. sanitizeName(target.Name) .. ".rbxm"
-			if pcall(saveInstFn, target, rbxmName) then
-				savedAny = true
+		local rbxmName = "asset_" .. sanitizeName(target.Name) .. ".rbxm"
+		if trySaveRbxm(target, rbxmName) then
+			table.insert(saved, rbxmName)
+		else
+			local xmlName = "asset_" .. sanitizeName(target.Name) .. ".rbxmx"
+			if pcall(writeFn, xmlName, buildRbxmx(target)) then
+				table.insert(saved, xmlName)
+			end
+		end
+
+		local vfxList = {}
+		for _, d in ipairs(target:GetDescendants()) do
+			if d:IsA("ParticleEmitter") then
+				table.insert(vfxList, {
+					name = d.Name,
+					texture = tostring(safeProp(d, "Texture") or ""),
+					rate = tonumber(safeProp(d, "Rate")) or 0,
+				})
 			end
 		end
 
@@ -609,18 +814,17 @@ return function(buildUi)
 			path = safeFullName(target),
 			asset = rawAsset,
 			assetId = assetId,
+			vfx = vfxList,
 		}
 		local okE, enc = pcall(function() return HttpService:JSONEncode(meta) end)
 		if okE then
 			local jsonName = "meta_" .. sanitizeName(target.Name) .. ".json"
 			if pcall(writeFn, jsonName, enc) then
-				if not savedAny then
-					ui.toast("Saved " .. jsonName, "success")
-				else
-					ui.toast("Exported asset + JSON", "success")
-				end
+				table.insert(saved, jsonName)
 			end
 		end
+
+		ui.toast(#saved > 0 and ("Saved: " .. table.concat(saved, ", ")) or "Download failed", #saved > 0 and "success" or "error")
 	end)
 
 	ui.buttons.copyPath.Activated:Connect(function()
@@ -645,7 +849,7 @@ return function(buildUi)
 					class = d.ClassName,
 					path = safeFullName(d),
 					meshId = tostring(safeProp(d, "MeshId") or ""),
-					textureId = tostring(safeProp(d, "TextureId") or ""),
+					textureId = tostring(safeProp(d, "TextureId") or safeProp(d, "Texture") or ""),
 					soundId = tostring(safeProp(d, "SoundId") or ""),
 					animationId = tostring(safeProp(d, "AnimationId") or ""),
 				})
@@ -664,12 +868,21 @@ return function(buildUi)
 	ui.buttons.rbxm.Activated:Connect(function()
 		ui.setModalOpen(false)
 		local target = selectedItem or currentNode
-		local fn = target and needFn("saveinstance")
-		if fn then
-			local fname = "insp_" .. sanitizeName(target.Name) .. ".rbxm"
-			pcall(fn, target, fname)
-			ui.toast("Saved " .. fname, "success")
+		local writeFn = needFn("writefile")
+		if not target then return end
+		local rbxmName = "insp_" .. sanitizeName(target.Name) .. ".rbxm"
+		if trySaveRbxm(target, rbxmName) then
+			ui.toast("Saved " .. rbxmName, "success")
+			return
 		end
+		if writeFn then
+			local xmlName = "insp_" .. sanitizeName(target.Name) .. ".rbxmx"
+			if pcall(writeFn, xmlName, buildRbxmx(target)) then
+				ui.toast("Saved XML " .. xmlName, "success")
+				return
+			end
+		end
+		ui.toast("saveinstance not supported", "error")
 	end)
 
 	ui.buttons.tp.Activated:Connect(function()
