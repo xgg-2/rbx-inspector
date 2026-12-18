@@ -62,8 +62,6 @@ local Theme = {
 	Nav        = TOUCH and 56 or 48,
 }
 
--- Icons are plain glyphs/emoji so no asset IDs are needed.
--- Swap any of them freely.
 local Icons = {
 	back = "‹", up = "↑", min = "—", close = "✕",
 	search = "🔍", clear = "✕", chevron = "›",
@@ -120,9 +118,6 @@ local function iconForClass(x)
 	return "🔹"
 end
 
-----------------------------------------------------------------------
--- Small helpers
-----------------------------------------------------------------------
 local function new(class, props, parent)
 	local o = Instance.new(class)
 	if o:IsA("GuiObject") then
@@ -138,7 +133,9 @@ local function new(class, props, parent)
 	end
 	if o:IsA("GuiButton") then o.AutoButtonColor = false end
 	for k, v in pairs(props) do
-		if k ~= "Parent" then o[k] = v end
+		if k ~= "Parent" then
+			pcall(function() o[k] = v end)
+		end
 	end
 	o.Parent = props.Parent or parent
 	return o
@@ -187,7 +184,6 @@ local function isPress(i)
 	return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
 end
 
--- hover / press feedback. Returns a controller to change the base colors later.
 local function interactive(btn, base, hover, press)
 	local ctl = { base = base, hover = hover or base, press = press or hover or base }
 	btn.BackgroundColor3 = base
@@ -263,9 +259,6 @@ local function viewport()
 	return cam and cam.ViewportSize or Vector2.new(1280, 720)
 end
 
-----------------------------------------------------------------------
--- Build
-----------------------------------------------------------------------
 return function(config)
 	config = config or {}
 	local roots = config.roots or {}
@@ -290,7 +283,7 @@ return function(config)
 		page = "explorer", mode = "view", toastBottom = 14,
 	}
 	local TOP = Theme.Top
-	local applyLayout -- forward declaration
+	local applyLayout
 
 	local sg = new("ScreenGui", {
 		Name = "GameInspectorPanelGui", ResetOnSpawn = false, IgnoreGuiInset = true,
@@ -304,9 +297,6 @@ return function(config)
 	corner(panel, Theme.Radius)
 	stroke(panel, Theme.Stroke, 1)
 
-	------------------------------------------------------------------
-	-- Top bar
-	------------------------------------------------------------------
 	local topBar = new("Frame", {
 		Name = "TopBar", Size = UDim2.new(1, 0, 0, TOP), BackgroundColor3 = Theme.Surface,
 		Active = true, Parent = panel,
@@ -348,7 +338,6 @@ return function(config)
 		Parent = topBar,
 	})
 
-	-- dragging (mouse + touch)
 	do
 		local dragging, dragInput, dragStart, startPos = false, nil, nil, nil
 		topBar.InputBegan:Connect(function(input)
@@ -376,9 +365,6 @@ return function(config)
 		end)
 	end
 
-	------------------------------------------------------------------
-	-- Body / pages
-	------------------------------------------------------------------
 	local body = new("Frame", {
 		Name = "Body", Size = UDim2.new(1, 0, 1, -TOP), Position = UDim2.new(0, 0, 0, TOP),
 		ClipsDescendants = true, Parent = panel,
@@ -389,9 +375,6 @@ return function(config)
 	local explorerPage = new("Frame", { Name = "ExplorerPage", Size = UDim2.fromScale(1, 1), Parent = content })
 	local detailsPage  = new("Frame", { Name = "DetailsPage",  Size = UDim2.fromScale(1, 1), Parent = content })
 
-	------------------------------------------------------------------
-	-- Explorer page: search, root chips, tree
-	------------------------------------------------------------------
 	local SEARCH_H = B + 2
 	local searchWrap = new("Frame", {
 		Name = "SearchWrap", Size = UDim2.new(1, 0, 0, SEARCH_H), BackgroundColor3 = Theme.Surface2,
@@ -551,9 +534,6 @@ return function(config)
 		return obj
 	end
 
-	------------------------------------------------------------------
-	-- Details page: segment, preview/source, meta, actions
-	------------------------------------------------------------------
 	local segBar = new("Frame", {
 		Name = "Segment", Size = UDim2.new(1, 0, 0, B), BackgroundColor3 = Theme.Surface2,
 		Parent = detailsPage,
@@ -616,7 +596,7 @@ return function(config)
 		Text = "-- Select a script to view its source", Font = Theme.Mono,
 		TextSize = TOUCH and 13 or 12, TextColor3 = Color3.fromRGB(210, 226, 245),
 		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-		TextWrapped = false, RichText = false, TextSelectable = true, Parent = srcScroll,
+		TextWrapped = false, RichText = false, Parent = srcScroll,
 	})
 
 	local vpBar = new("Frame", {
@@ -670,9 +650,6 @@ return function(config)
 	local animBtn     = tile(actions, Icons.anim,    "Anim",     8)
 	local copySrcBtn  = tile(actions, Icons.copySrc, "Copy Src", 9)
 
-	------------------------------------------------------------------
-	-- Bottom nav (compact only)
-	------------------------------------------------------------------
 	local NAV = Theme.Nav
 	local nav = new("Frame", {
 		Name = "Nav", Size = UDim2.new(1, 0, 0, NAV), Position = UDim2.new(0, 0, 1, -NAV),
@@ -714,9 +691,6 @@ return function(config)
 		end
 	end
 
-	------------------------------------------------------------------
-	-- Toast
-	------------------------------------------------------------------
 	local toastFrame = new("Frame", {
 		Name = "Toast", Size = UDim2.new(0, 0, 0, 36), AutomaticSize = Enum.AutomaticSize.X,
 		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 60),
@@ -753,9 +727,6 @@ return function(config)
 		end)
 	end
 
-	------------------------------------------------------------------
-	-- Modes / pages / layout
-	------------------------------------------------------------------
 	local function setMode(mode)
 		state.mode = mode
 		local isView = mode ~= "src"
@@ -828,7 +799,6 @@ return function(config)
 			detailsPage.Size = UDim2.new(0.6, -4, 1, 0)
 		end
 
-		-- action grid adapts to available width
 		local detailsW = compact and (w - 16) or ((w - 16) * 0.6 - 4)
 		local cols = detailsW >= 440 and 9 or 5
 		local rows = math.ceil(9 / cols)
@@ -886,7 +856,6 @@ return function(config)
 	sg.Parent = guiRoot
 
 	return {
-		-- original keys (unchanged)
 		guiRoot = guiRoot,
 		sg = sg,
 		panel = panel,
@@ -921,7 +890,6 @@ return function(config)
 			enter = enterBtn,
 		},
 
-		-- new
 		theme = Theme,
 		icons = Icons,
 		previewHint = previewHint,
