@@ -11,19 +11,23 @@ local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
 
 return function(buildUi)
 	local roots = {
-		{ label = "WS", inst = Workspace },
-		{ label = "RS", inst = ReplicatedStorage },
-		{ label = "LG", inst = Lighting },
-		{ label = "PG", inst = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer },
+		{ label = "Workspace",  className = "Workspace",         inst = Workspace },
+		{ label = "Replicated", className = "ReplicatedStorage", inst = ReplicatedStorage },
+		{ label = "Lighting",   className = "Lighting",          inst = Lighting },
+		{ label = "PlayerGui",  className = "StarterGui",        inst = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer },
 	}
 
 	local ui = buildUi({ roots = roots })
 	if not ui then return end
 
+	local MAX_ROWS = 250
+
 	local currentNode = Workspace
 	local currentQuery = ""
 	local selectedItem = nil
 	local historyStack = {}
+	local rowMap = {}
+	local shownLimit = MAX_ROWS
 	local previewClone = nil
 	local previewCamConn = nil
 	local activeHighlight = nil
@@ -37,6 +41,12 @@ return function(buildUi)
 	local animPlaying = false
 	local currentSourceText = ""
 
+	local conns = {}
+	local function track(c) conns[#conns + 1] = c return c end
+
+	----------------------------------------------------------------
+	-- helpers
+	----------------------------------------------------------------
 	local function safeFullName(inst)
 		local ok, n = pcall(function() return inst:GetFullName() end)
 		return ok and n or tostring(inst and inst.Name or "nil")
@@ -53,6 +63,11 @@ return function(buildUi)
 		return s ~= "" and s or "item"
 	end
 
+	local function hasChildren(inst)
+		local ok, res = pcall(function() return #inst:GetChildren() > 0 end)
+		return ok and res
+	end
+
 	local function clearHighlight()
 		if activeHighlight then
 			pcall(function() activeHighlight:Destroy() end)
@@ -67,7 +82,7 @@ return function(buildUi)
 			local ok, hl = pcall(function()
 				local h = Instance.new("Highlight")
 				h.Name = "InspectorSelectionHL"
-				h.FillColor = Color3.fromRGB(95, 215, 250)
+				h.FillColor = Color3.fromRGB(86, 156, 255)
 				h.OutlineColor = Color3.fromRGB(245, 200, 85)
 				h.FillTransparency = 0.78
 				h.OutlineTransparency = 0.1
@@ -112,9 +127,22 @@ return function(buildUi)
 		stopAnimPreview()
 	end
 
+	-- "VP" | "SRC"  (UI handles segment style + viewport controls)
 	local function setRightTab(tab)
-		ui.vp.Visible = (tab == "VP")
-		ui.srcScroll.Visible = (tab == "SRC")
+		ui.setMode(tab == "SRC" and "src" or "view")
+		if tab ~= "SRC" then
+			ui.previewHint.Visible = (previewClone == nil)
+		end
+	end
+
+	-- returns a executor function or shows a toast if it's missing
+	local function needFn(name)
+		local fn = rawget(_G, name) or (getfenv and getfenv()[name])
+		if type(fn) ~= "function" then
+			ui.toast(name .. " not supported", "error")
+			return nil
+		end
+		return fn
 	end
 
 	local function findAnimatorIn(root)
@@ -149,17 +177,29 @@ return function(buildUi)
 		return "-- Source unavailable on client"
 	end
 
+	----------------------------------------------------------------
+	-- preview / source
+	----------------------------------------------------------------
 	local function buildPreview(inst)
 		clearPreview()
 		for _, ch in ipairs(ui.vp:GetChildren()) do
-			if not ch:IsA("Camera") and ch ~= ui.vpBar then ch:Destroy() end
+			if not ch:IsA("Camera") then ch:Destroy() end
 		end
-		if not inst then return end
+		if not inst then
+			ui.previewHint.Text = "👆  Select an item to preview"
+			ui.previewHint.Visible = true
+			return
+		end
 
 		local ok, clone = pcall(function() return inst:Clone() end)
-		if not ok or not clone then return end
+		if not ok or not clone then
+			ui.previewHint.Text = "🚫  No preview for this item"
+			ui.previewHint.Visible = true
+			return
+		end
 		previewClone = clone
 		clone.Parent = ui.vp
+		ui.previewHint.Visible = false
 
 		local cf, size
 		if clone:IsA("Model") then
@@ -172,7 +212,7 @@ return function(buildUi)
 		if cf and size then
 			local baseRadius = math.max(size.Magnitude * 0.65, 2.5)
 			previewCamConn = RunService.RenderStepped:Connect(function(dt)
-				if not ui.vp.Parent or not previewClone then return end
+				if not ui.vp.Parent or not previewClone or not ui.vp.Visible then return end
 				if autoRotate then camYaw += dt * 0.75 end
 				local r = baseRadius * camDistFactor
 				local pos = cf.Position + Vector3.new(
@@ -182,6 +222,9 @@ return function(buildUi)
 				)
 				ui.vpCam.CFrame = CFrame.lookAt(pos, cf.Position)
 			end)
+		else
+			ui.previewHint.Text = "🚫  Nothing to render"
+			ui.previewHint.Visible = true
 		end
 	end
 
@@ -190,29 +233,33 @@ return function(buildUi)
 		if not src then
 			currentSourceText = ""
 			ui.srcLabel.Text = ""
-			ui.srcScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 			return false
 		end
 		currentSourceText = src
-		ui.srcLabel.Text = src
-		local b = ui.srcLabel.TextBounds
-		local w = math.max(b.X + 24, ui.srcScroll.AbsoluteSize.X)
-		local h = math.max(b.Y + 16, ui.srcScroll.AbsoluteSize.Y)
-		ui.srcLabel.Size = UDim2.new(0, w, 0, h)
-		ui.srcScroll.CanvasSize = UDim2.new(0, w, 0, h)
+		ui.srcLabel.Text = src -- UI sizes the canvas automatically now
 		ui.srcScroll.CanvasPosition = Vector2.new(0, 0)
 		setRightTab("SRC")
 		return true
 	end
 
+	local function markSelected(old, new)
+		if old and rowMap[old] then rowMap[old].setSelected(false) end
+		if new and rowMap[new] then rowMap[new].setSelected(true) end
+	end
+
 	local function inspectItem(inst)
+		local old = selectedItem
 		selectedItem = inst
+		markSelected(old, inst) -- no tree rebuild => scroll position is kept
+
 		if not inst then
 			ui.metaBox.Text = "No selection"
 			clearPreview()
 			clearHighlight()
+			buildPreview(nil)
 			return
 		end
+
 		local meshes, parts, scripts, sounds, anims = 0, 0, 0, 0, 0
 		local okD, desc = pcall(function() return inst:GetDescendants() end)
 		if okD and type(desc) == "table" then
@@ -226,13 +273,16 @@ return function(buildUi)
 		end
 		local asset = tostring(safeProp(inst, "SoundId") or safeProp(inst, "AnimationId") or safeProp(inst, "MeshId") or safeProp(inst, "TextureId") or "")
 		local lines = {
-			"Name: " .. tostring(inst.Name) .. " | Class: " .. tostring(inst.ClassName),
-			string.format("P:%d M:%d S:%d SND:%d ANM:%d", parts, meshes, scripts, sounds, anims),
+			"Name: " .. tostring(inst.Name),
+			"Class: " .. tostring(inst.ClassName),
+			"Path: " .. safeFullName(inst),
+			string.format("Parts %d · Meshes %d · Scripts %d · Sounds %d · Anims %d", parts, meshes, scripts, sounds, anims),
 		}
 		if asset ~= "" then table.insert(lines, "Asset: " .. asset) end
 		ui.metaBox.Text = table.concat(lines, "\n")
 
 		if inst:IsA("LuaSourceContainer") then
+			clearPreview()
 			loadScriptSource(inst)
 		else
 			setRightTab("VP")
@@ -241,119 +291,175 @@ return function(buildUi)
 		applyHighlight(inst)
 	end
 
-	local function rebuildTree()
-		for _, ch in ipairs(ui.treeFrame:GetChildren()) do
-			if ch:IsA("TextButton") then ch:Destroy() end
-		end
-		ui.pathLbl.Text = safeFullName(currentNode)
+	----------------------------------------------------------------
+	-- tree
+	----------------------------------------------------------------
+	local rebuildTree
 
-		local ok, children = pcall(function() return currentNode:GetChildren() end)
-		if not ok or type(children) ~= "table" then return end
-
-		local q = string.lower(currentQuery)
-		local shown = 0
-		for _, ch in ipairs(children) do
-			local match = (q == "") or string.find(string.lower(ch.Name), q, 1, true) or string.find(string.lower(ch.ClassName), q, 1, true)
-			if match then
-				shown += 1
-				local btn = Instance.new("TextButton")
-				btn.Size = UDim2.new(1, -6, 0, 26)
-				btn.BackgroundColor3 = (ch == selectedItem) and Color3.fromRGB(36, 48, 64) or Color3.fromRGB(24, 27, 36)
-				btn.Font = Enum.Font.GothamBold
-				btn.Text = "[" .. ch.ClassName .. "] " .. ch.Name
-				btn.TextColor3 = Color3.fromRGB(235, 240, 248)
-				btn.TextSize = 9.5
-				btn.TextXAlignment = Enum.TextXAlignment.Left
-				btn.TextTruncate = Enum.TextTruncate.AtEnd
-				btn.Parent = ui.treeFrame
-				Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
-				btn.MouseButton1Click:Connect(function()
-					inspectItem(ch)
-					rebuildTree()
-				end)
-			end
-		end
-		ui.treeFrame.CanvasSize = UDim2.new(0, 0, 0, shown * 29)
+	local function navigateTo(node, pushHistory)
+		if pushHistory then table.insert(historyStack, currentNode) end
+		currentNode = node
+		shownLimit = MAX_ROWS
+		rebuildTree()
+		ui.treeFrame.CanvasPosition = Vector2.new(0, 0)
 	end
 
+	rebuildTree = function()
+		ui.clearTree()
+		table.clear(rowMap)
+		ui.setPath(safeFullName(currentNode))
+
+		local ok, children = pcall(function() return currentNode:GetChildren() end)
+		if not ok or type(children) ~= "table" then
+			ui.setEmpty("Can't read this item")
+			return
+		end
+
+		local q = string.lower(currentQuery)
+		local matches = {}
+		for _, ch in ipairs(children) do
+			if q == "" or string.find(string.lower(ch.Name), q, 1, true) or string.find(string.lower(ch.ClassName), q, 1, true) then
+				matches[#matches + 1] = ch
+			end
+		end
+
+		if #matches == 0 then
+			ui.setEmpty(q ~= "" and ("No results for “" .. currentQuery .. "”") or "Empty")
+			return
+		end
+		ui.setEmpty(nil)
+
+		local limit = math.min(#matches, shownLimit)
+		for i = 1, limit do
+			local ch = matches[i]
+			local row = ui.createRow({
+				instance = ch,
+				hasChildren = hasChildren(ch),
+				selected = (ch == selectedItem),
+				order = i,
+			})
+			rowMap[ch] = row
+			row.button.Activated:Connect(function()
+				inspectItem(ch)
+				if ui.isCompact() then ui.showPage("details") end
+			end)
+			row.chevron.Activated:Connect(function()
+				if hasChildren(ch) then navigateTo(ch, true) end
+			end)
+		end
+
+		if #matches > limit then
+			local more = ui.createRow({
+				name = ("Show more… (%d left)"):format(#matches - limit),
+				className = "", order = limit + 1,
+			})
+			more.icon.Text = "➕"
+			more.nameLabel.TextColor3 = ui.theme.Accent
+			more.button.Activated:Connect(function()
+				local pos = ui.treeFrame.CanvasPosition
+				shownLimit += MAX_ROWS
+				rebuildTree()
+				task.defer(function() ui.treeFrame.CanvasPosition = pos end)
+			end)
+		end
+	end
+
+	----------------------------------------------------------------
+	-- viewport input (mouse drag, touch drag, wheel zoom)
+	----------------------------------------------------------------
 	do
-		local activeVpInput = nil
-		local lastPos
+		local dragInput, lastPos = nil, nil
 		ui.vp.InputBegan:Connect(function(input)
-			if activeVpInput then return end
+			if dragInput then return end
 			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-				activeVpInput = input
+				dragInput = input
 				autoRotate = false
 				lastPos = input.Position
 			end
 		end)
 		ui.vp.InputChanged:Connect(function(input)
-			if input == activeVpInput and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-				local d = input.Position - lastPos
-				lastPos = input.Position
-				camYaw -= d.X * 0.01
-				camPitch = math.clamp(camPitch + d.Y * 0.008, -1.2, 1.2)
+			if input.UserInputType == Enum.UserInputType.MouseWheel then
+				camDistFactor = math.clamp(camDistFactor - input.Position.Z * 0.15, 0.5, 3.5)
 			end
 		end)
-		UserInputService.InputEnded:Connect(function(input)
-			if input == activeVpInput then activeVpInput = nil end
-		end)
+		track(UserInputService.InputChanged:Connect(function(input)
+			if not dragInput then return end
+			local isMouse = input.UserInputType == Enum.UserInputType.MouseMovement
+			local isTouch = input.UserInputType == Enum.UserInputType.Touch and input == dragInput
+			if not (isMouse or isTouch) then return end
+			local d = input.Position - lastPos
+			lastPos = input.Position
+			camYaw -= d.X * 0.01
+			camPitch = math.clamp(camPitch + d.Y * 0.008, -1.2, 1.2)
+		end))
+		track(UserInputService.InputEnded:Connect(function(input)
+			if input == dragInput then dragInput = nil end
+		end))
 	end
 
-	for _, entry in ipairs(ui.rootBtns) do
-		entry.button.MouseButton1Click:Connect(function()
-			table.insert(historyStack, currentNode)
-			currentNode = entry.root.inst
+	----------------------------------------------------------------
+	-- buttons
+	----------------------------------------------------------------
+	for i, entry in ipairs(ui.rootBtns) do
+		entry.button.Activated:Connect(function()
 			selectedItem = nil
-			rebuildTree()
+			ui.setActiveRoot(i)
+			ui.showPage("explorer")
+			navigateTo(entry.root.inst, true)
 		end)
 	end
+	ui.setActiveRoot(1)
 
 	ui.searchBox:GetPropertyChangedSignal("Text"):Connect(function()
 		currentQuery = ui.searchBox.Text
+		shownLimit = MAX_ROWS
 		rebuildTree()
 	end)
 
-	ui.buttons.back.MouseButton1Click:Connect(function()
+	ui.buttons.back.Activated:Connect(function()
 		local prev = table.remove(historyStack)
 		if prev and prev.Parent then
 			currentNode = prev
+			shownLimit = MAX_ROWS
 			rebuildTree()
 		end
 	end)
 
-	ui.buttons.up.MouseButton1Click:Connect(function()
+	ui.buttons.up.Activated:Connect(function()
 		if currentNode.Parent and currentNode ~= game then
-			table.insert(historyStack, currentNode)
-			currentNode = currentNode.Parent
-			rebuildTree()
+			navigateTo(currentNode.Parent, true)
 		end
 	end)
 
-	ui.buttons.vpTab.MouseButton1Click:Connect(function() setRightTab("VP") end)
-	ui.buttons.srcTab.MouseButton1Click:Connect(function()
+	ui.buttons.srcTab.Activated:Connect(function()
 		if selectedItem and selectedItem:IsA("LuaSourceContainer") then
 			loadScriptSource(selectedItem)
 		else
 			setRightTab("SRC")
 		end
 	end)
+	ui.buttons.vpTab.Activated:Connect(function() setRightTab("VP") end)
 
-	ui.buttons.copySrc.MouseButton1Click:Connect(function()
-		if currentSourceText ~= "" and type(setclipboard) == "function" then
-			pcall(function() setclipboard(currentSourceText) end)
-			ui.metaBox.Text = "Copied script source"
+	ui.buttons.copySrc.Activated:Connect(function()
+		if currentSourceText == "" then ui.toast("No source loaded", "error") return end
+		local fn = needFn("setclipboard")
+		if fn then
+			pcall(fn, currentSourceText)
+			ui.toast("Source copied", "success")
 		end
 	end)
 
-	ui.buttons.rot.MouseButton1Click:Connect(function() autoRotate = not autoRotate end)
-	ui.buttons.zoomIn.MouseButton1Click:Connect(function() camDistFactor = math.clamp(camDistFactor - 0.25, 0.5, 3.5) end)
-	ui.buttons.zoomOut.MouseButton1Click:Connect(function() camDistFactor = math.clamp(camDistFactor + 0.25, 0.5, 3.5) end)
-	ui.buttons.hl.MouseButton1Click:Connect(function()
+	ui.buttons.rot.Activated:Connect(function()
+		autoRotate = not autoRotate
+		ui.toast(autoRotate and "Auto-rotate on" or "Auto-rotate off")
+	end)
+	ui.buttons.zoomIn.Activated:Connect(function() camDistFactor = math.clamp(camDistFactor - 0.25, 0.5, 3.5) end)
+	ui.buttons.zoomOut.Activated:Connect(function() camDistFactor = math.clamp(camDistFactor + 0.25, 0.5, 3.5) end)
+	ui.buttons.hl.Activated:Connect(function()
 		if activeHighlight then clearHighlight() else applyHighlight(selectedItem) end
 	end)
 
-	ui.buttons.sndPlay.MouseButton1Click:Connect(function()
+	ui.buttons.sndPlay.Activated:Connect(function()
 		stopAudioPreview()
 		local inst = selectedItem or currentNode
 		local targetSound = inst and inst:IsA("Sound") and inst or nil
@@ -363,7 +469,7 @@ return function(buildUi)
 			end
 		end
 		local sid = targetSound and tostring(safeProp(targetSound, "SoundId") or "") or ""
-		if sid == "" then ui.metaBox.Text = "No SoundId" return end
+		if sid == "" then ui.toast("No SoundId found", "error") return end
 		local s = Instance.new("Sound")
 		s.SoundId = sid
 		s.Volume = math.clamp(tonumber(safeProp(targetSound, "Volume")) or 0.7, 0.1, 1.5)
@@ -371,16 +477,16 @@ return function(buildUi)
 		s.Parent = SoundService
 		previewSound = s
 		pcall(function() s:Play() end)
-		ui.metaBox.Text = "Playing Sound:\n" .. sid
+		ui.toast("Playing sound", "success")
 	end)
 
-	ui.buttons.sndStop.MouseButton1Click:Connect(function()
+	ui.buttons.sndStop.Activated:Connect(function()
 		stopAudioPreview()
-		ui.metaBox.Text = "Sound stopped"
+		ui.toast("Sound stopped")
 	end)
 
-	ui.buttons.anim.MouseButton1Click:Connect(function()
-		if animPlaying then stopAnimPreview() ui.metaBox.Text = "Anim stopped" return end
+	ui.buttons.anim.Activated:Connect(function()
+		if animPlaying then stopAnimPreview() ui.toast("Animation stopped") return end
 		local inst = selectedItem or currentNode
 		local targetAnim = inst and inst:IsA("Animation") and inst or nil
 		if not targetAnim and inst then
@@ -389,30 +495,34 @@ return function(buildUi)
 			end
 		end
 		local aid = targetAnim and tostring(safeProp(targetAnim, "AnimationId") or "") or ""
-		if aid == "" then ui.metaBox.Text = "No AnimationId" return end
+		if aid == "" then ui.toast("No AnimationId found", "error") return end
 		local animator = findAnimatorIn(inst) or (inst and inst.Parent and findAnimatorIn(inst.Parent)) or findAnimatorIn(currentNode)
-		if not animator then ui.metaBox.Text = "No Animator on body" return end
-		local ok, track = pcall(function() return animator:LoadAnimation(targetAnim) end)
-		if ok and track then
-			track.Looped = true
-			pcall(function() track:Play() end)
-			activeAnimTrack = track
+		if not animator then ui.toast("No Animator available", "error") return end
+		local ok, track_ = pcall(function() return animator:LoadAnimation(targetAnim) end)
+		if ok and track_ then
+			track_.Looped = true
+			pcall(function() track_:Play() end)
+			activeAnimTrack = track_
 			animPlaying = true
-			ui.metaBox.Text = "Body Anim:\n" .. aid
+			ui.toast("Animation playing", "success")
+		else
+			ui.toast("Couldn't load animation", "error")
 		end
 	end)
 
-	ui.buttons.copyPath.MouseButton1Click:Connect(function()
+	ui.buttons.copyPath.Activated:Connect(function()
 		local target = selectedItem or currentNode
-		if target and type(setclipboard) == "function" then
-			pcall(function() setclipboard(safeFullName(target)) end)
-			ui.metaBox.Text = "Copied path:\n" .. safeFullName(target)
+		local fn = target and needFn("setclipboard")
+		if fn then
+			pcall(fn, safeFullName(target))
+			ui.toast("Path copied", "success")
 		end
 	end)
 
-	ui.buttons.json.MouseButton1Click:Connect(function()
+	ui.buttons.json.Activated:Connect(function()
 		local target = selectedItem or currentNode
-		if not target or type(writefile) ~= "function" then return end
+		local fn = target and needFn("writefile")
+		if not fn then return end
 		local items = {}
 		for _, d in ipairs(target:GetDescendants()) do
 			if d:IsA("MeshPart") or d:IsA("SpecialMesh") or d:IsA("Sound") or d:IsA("Animation") then
@@ -429,44 +539,56 @@ return function(buildUi)
 		local okE, enc = pcall(function() return HttpService:JSONEncode(items) end)
 		if okE then
 			local fname = "insp_" .. sanitizeName(target.Name) .. ".json"
-			pcall(function() writefile(fname, enc) end)
-			ui.metaBox.Text = "Saved " .. fname
+			pcall(fn, fname, enc)
+			ui.toast("Saved " .. fname, "success")
+		else
+			ui.toast("JSON encode failed", "error")
 		end
 	end)
 
-	ui.buttons.rbxm.MouseButton1Click:Connect(function()
+	ui.buttons.rbxm.Activated:Connect(function()
 		local target = selectedItem or currentNode
-		if target and type(saveinstance) == "function" then
+		local fn = target and needFn("saveinstance")
+		if fn then
 			local fname = "insp_" .. sanitizeName(target.Name) .. ".rbxm"
-			pcall(function() saveinstance(target, fname) end)
-			ui.metaBox.Text = "Saved " .. fname
+			pcall(fn, target, fname)
+			ui.toast("Saved " .. fname, "success")
 		end
 	end)
 
-	ui.buttons.tp.MouseButton1Click:Connect(function()
+	ui.buttons.tp.Activated:Connect(function()
 		local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-		if not selectedItem or not hrp then return end
+		if not selectedItem then ui.toast("Select an item first", "error") return end
+		if not hrp then ui.toast("Character not found", "error") return end
 		local cf = selectedItem:IsA("BasePart") and selectedItem.CFrame or nil
 		if not cf and selectedItem:IsA("Model") then
 			local okB, bCf = pcall(function() return selectedItem:GetBoundingBox() end)
 			if okB then cf = bCf end
 		end
-		if cf then hrp.CFrame = cf * CFrame.new(0, 4, 6) end
-	end)
-
-	ui.buttons.enter.MouseButton1Click:Connect(function()
-		if selectedItem and #selectedItem:GetChildren() > 0 then
-			table.insert(historyStack, currentNode)
-			currentNode = selectedItem
-			rebuildTree()
+		if cf then
+			hrp.CFrame = cf * CFrame.new(0, 4, 6)
+			ui.toast("Teleported", "success")
+		else
+			ui.toast("Item has no position", "error")
 		end
 	end)
 
-	ui.buttons.close.MouseButton1Click:Connect(function()
+	ui.buttons.enter.Activated:Connect(function()
+		if selectedItem and hasChildren(selectedItem) then
+			navigateTo(selectedItem, true)
+			ui.showPage("explorer")
+		else
+			ui.toast("Nothing inside", "error")
+		end
+	end)
+
+	ui.buttons.close.Activated:Connect(function()
 		clearPreview()
 		stopAudioPreview()
 		clearHighlight()
-		ui.sg:Destroy()
+		for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+		table.clear(conns)
+		ui.destroy()
 	end)
 
 	rebuildTree()
