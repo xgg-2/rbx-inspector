@@ -45,6 +45,7 @@ local Theme = {
 	OnAccent   = Color3.fromRGB(10, 16, 28),
 	Success    = Color3.fromRGB(88, 208, 150),
 	Danger     = Color3.fromRGB(244, 100, 100),
+	Warn       = Color3.fromRGB(245, 200, 85),
 
 	Font       = Enum.Font.GothamMedium,
 	FontBold   = Enum.Font.GothamBold,
@@ -56,20 +57,20 @@ local Theme = {
 	Radius     = UDim.new(0, 12),
 	RadiusSm   = UDim.new(0, 8),
 
-	Btn        = TOUCH and 40 or 32,
-	Top        = TOUCH and 48 or 40,
-	Row        = TOUCH and 44 or 36,
-	Nav        = TOUCH and 56 or 48,
+	Btn        = TOUCH and 38 or 32,
+	Top        = TOUCH and 46 or 40,
+	Row        = TOUCH and 42 or 36,
+	Nav        = TOUCH and 52 or 46,
 }
 
 local Icons = {
 	back = "‹", up = "↑", min = "—", close = "✕",
 	search = "🔍", clear = "✕", chevron = "›",
 	explorer = "🗂", inspect = "🔎",
-	view = "👁", src = "📜",
-	rot = "🔄", zoomIn = "+", zoomOut = "−", hl = "💡",
+	view = "👁", src = "📜", more = "•••",
+	rot = "🔄", zoomIn = "+", zoomOut = "−", hl = "💡", fx = "✨",
 	path = "🔗", json = "{ }", rbxm = "📦", tp = "📍", enter = "⤵",
-	snd = "🔊", stop = "⏹", anim = "🎬", copySrc = "📋",
+	snd = "🔊", stop = "⏹", anim = "🎬", copySrc = "📋", dl = "⬇",
 }
 
 local ClassIcons = {
@@ -87,7 +88,7 @@ local ClassIcons = {
 	Accessory = "🎩", Decal = "🖼", Texture = "🖼", ImageLabel = "🖼", ImageButton = "🖼",
 	TextLabel = "🔤", TextButton = "🔘", TextBox = "⌨", Frame = "▭", ScrollingFrame = "↕",
 	ScreenGui = "🖥", BillboardGui = "🖥", SurfaceGui = "🖥",
-	ParticleEmitter = "✨", Fire = "🔥", Smoke = "💨", Sparkles = "✨",
+	ParticleEmitter = "✨", Fire = "🔥", Smoke = "💨", Sparkles = "✨", Beam = "⚡", Trail = "〰",
 	PointLight = "💡", SpotLight = "💡", SurfaceLight = "💡",
 	Attachment = "📎", Weld = "🔗", WeldConstraint = "🔗", Motor6D = "🔗",
 	Configuration = "⚙", Sky = "🌤", Atmosphere = "🌫", Terrain = "⛰",
@@ -209,7 +210,7 @@ local function iconButton(parent, glyph, color, order)
 	local b = new("TextButton", {
 		Size = UDim2.fromOffset(Theme.Btn, Theme.Btn),
 		Text = glyph, Font = Theme.FontBold,
-		TextSize = TOUCH and 19 or 17,
+		TextSize = TOUCH and 18 or 16,
 		TextColor3 = color or Theme.Text,
 		LayoutOrder = order or 0,
 		BackgroundColor3 = Theme.Surface2,
@@ -227,12 +228,12 @@ local function tile(parent, glyph, label, order, color)
 	corner(b, Theme.RadiusSm)
 	interactive(b, Theme.Surface2, Theme.Surface3, Theme.Stroke)
 	new("TextLabel", {
-		Name = "Icon", Size = UDim2.new(1, 0, 0.58, 0), Position = UDim2.new(0, 0, 0, 2),
+		Name = "Icon", Size = UDim2.new(1, 0, 0.56, 0), Position = UDim2.new(0, 0, 0, 3),
 		Text = glyph, Font = Theme.FontBold, TextSize = TOUCH and 18 or 16,
 		TextColor3 = color or Theme.Text, Parent = b,
 	})
 	new("TextLabel", {
-		Name = "Label", Size = UDim2.new(1, -4, 0.36, 0), Position = UDim2.new(0, 2, 0.62, 0),
+		Name = "Label", Size = UDim2.new(1, -4, 0.36, 0), Position = UDim2.new(0, 2, 0.60, 0),
 		Text = label, Font = Theme.Font, TextSize = Theme.Small,
 		TextColor3 = Theme.SubText, TextTruncate = Enum.TextTruncate.AtEnd, Parent = b,
 	})
@@ -328,12 +329,12 @@ return function(config)
 	local upBtn    = iconButton(leftGroup, Icons.up, Theme.Accent, 2)
 	local minBtn   = iconButton(rightGroup, Icons.min, Theme.Text, 1)
 	local closeBtn = iconButton(rightGroup, Icons.close, Theme.Danger, 2)
-	backBtn.TextSize = TOUCH and 26 or 24
+	backBtn.TextSize = TOUCH and 24 or 22
 
 	local sideW = 8 + 2 * B + 4 + 8
 	local pathLbl = new("TextLabel", {
 		Name = "Path", Size = UDim2.new(1, -(sideW * 2), 1, 0), Position = UDim2.new(0, sideW, 0, 0),
-		Text = "Workspace", Font = Theme.FontBold, TextSize = Theme.TextSize + 1,
+		Text = "Workspace", Font = Theme.FontBold, TextSize = Theme.TextSize,
 		TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = topBar,
 	})
@@ -404,7 +405,7 @@ return function(config)
 	clearBtn.Activated:Connect(function() searchBox.Text = "" end)
 
 	local hasRoots = #roots > 0
-	local CHIP_H = TOUCH and 34 or 28
+	local CHIP_H = TOUCH and 32 or 28
 	local rootBar = new("ScrollingFrame", {
 		Name = "Roots", Size = UDim2.new(1, 0, 0, CHIP_H), Position = UDim2.new(0, 0, 0, SEARCH_H + 6),
 		ScrollBarThickness = 0, ScrollingDirection = Enum.ScrollingDirection.X,
@@ -540,18 +541,31 @@ return function(config)
 	})
 	corner(segBar, Theme.RadiusSm)
 	pad(segBar, 3, 3, 3, 3)
-	local function mkSeg(glyph, label, x)
-		local b = new("TextButton", {
-			Size = UDim2.new(0.5, -2, 1, 0), Position = UDim2.new(x, x == 0 and 0 or 2, 0, 0),
-			Text = glyph .. "  " .. label, Font = Theme.FontBold, TextSize = Theme.Small + 1,
-			BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1, TextColor3 = Theme.SubText,
-			Parent = segBar,
-		})
-		corner(b, UDim.new(0, 6))
-		return b
-	end
-	local vpTabBtn  = mkSeg(Icons.view, "View", 0)
-	local srcTabBtn = mkSeg(Icons.src, "Source", 0.5)
+
+	local vpTabBtn = new("TextButton", {
+		Size = UDim2.new(0.40, -2, 1, 0), Position = UDim2.new(0, 0, 0, 0),
+		Text = Icons.view .. " View", Font = Theme.FontBold, TextSize = Theme.Small + 1,
+		BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0, TextColor3 = Theme.OnAccent,
+		Parent = segBar,
+	})
+	corner(vpTabBtn, UDim.new(0, 6))
+
+	local srcTabBtn = new("TextButton", {
+		Size = UDim2.new(0.36, -2, 1, 0), Position = UDim2.new(0.40, 2, 0, 0),
+		Text = Icons.src .. " Source", Font = Theme.FontBold, TextSize = Theme.Small + 1,
+		BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1, TextColor3 = Theme.SubText,
+		Parent = segBar,
+	})
+	corner(srcTabBtn, UDim.new(0, 6))
+
+	local moreBtn = new("TextButton", {
+		Name = "MoreMenu", Size = UDim2.new(0.24, -4, 1, 0), Position = UDim2.new(0.76, 4, 0, 0),
+		Text = Icons.more, Font = Theme.FontBold, TextSize = Theme.Small + 2,
+		BackgroundColor3 = Theme.Surface3, TextColor3 = Theme.Text,
+		Parent = segBar,
+	})
+	corner(moreBtn, UDim.new(0, 6))
+
 	local function styleSeg(b, active)
 		tween(b, 0.15, {
 			BackgroundTransparency = active and 0 or 1,
@@ -562,7 +576,7 @@ return function(config)
 	local middle = new("Frame", { Name = "Middle", Parent = detailsPage })
 
 	local previewCard = new("Frame", {
-		Name = "PreviewCard", Size = UDim2.new(1, 0, 0.58, -3), BackgroundColor3 = Theme.Surface,
+		Name = "PreviewCard", Size = UDim2.new(1, 0, 0.72, -3), BackgroundColor3 = Theme.Surface,
 		ClipsDescendants = true, Parent = middle,
 	})
 	corner(previewCard, Theme.RadiusSm)
@@ -599,45 +613,81 @@ return function(config)
 		TextWrapped = false, RichText = false, Parent = srcScroll,
 	})
 
+	local ctrlW = 5 * (B - 6) + 20
 	local vpBar = new("Frame", {
-		Name = "ViewportControls", Size = UDim2.fromOffset(4 * (B - 4) + 12, B - 4),
+		Name = "ViewportControls", Size = UDim2.fromOffset(ctrlW, B - 6),
 		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -8, 1, -8), ZIndex = 5,
 		Parent = previewCard,
 	})
 	local vbl = list(vpBar, Enum.FillDirection.Horizontal, 4)
 	vbl.HorizontalAlignment = Enum.HorizontalAlignment.Right
-	local function mkVpBtn(glyph, order)
-		local b = iconButton(vpBar, glyph, Theme.Text, order)
-		b.Size = UDim2.fromOffset(B - 4, B - 4)
-		b.TextSize = 15
+	local function mkVpBtn(glyph, color, order)
+		local b = iconButton(vpBar, glyph, color or Theme.Text, order)
+		b.Size = UDim2.fromOffset(B - 6, B - 6)
+		b.TextSize = 14
 		b.ZIndex = 6
 		b.BackgroundTransparency = 0.15
 		return b
 	end
-	local rotBtn  = mkVpBtn(Icons.rot, 1)
-	local zoomIn  = mkVpBtn(Icons.zoomIn, 2)
-	local zoomOut = mkVpBtn(Icons.zoomOut, 3)
-	local hlBtn   = mkVpBtn(Icons.hl, 4)
+	local rotBtn  = mkVpBtn(Icons.rot, Theme.Text, 1)
+	local zoomIn  = mkVpBtn(Icons.zoomIn, Theme.Text, 2)
+	local zoomOut = mkVpBtn(Icons.zoomOut, Theme.Text, 3)
+	local hlBtn   = mkVpBtn(Icons.hl, Theme.Warn, 4)
+	local fxBtn   = mkVpBtn(Icons.fx, Theme.Success, 5)
 
 	local metaCard = new("Frame", {
-		Name = "MetaCard", Size = UDim2.new(1, 0, 0.42, -3), Position = UDim2.new(0, 0, 0.58, 3),
+		Name = "MetaCard", Size = UDim2.new(1, 0, 0.28, -3), Position = UDim2.new(0, 0, 0.72, 3),
 		BackgroundColor3 = Theme.Surface, ClipsDescendants = true, Parent = middle,
 	})
 	corner(metaCard, Theme.RadiusSm)
 	stroke(metaCard, Theme.Stroke, 1)
 	local metaScroll = scroller(metaCard, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 })
-	pad(metaScroll, 10, 8, 10, 8)
+	pad(metaScroll, 10, 6, 10, 6)
 	local metaBox = new("TextLabel", {
 		Name = "Meta", Size = UDim2.new(1, -4, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-		Text = "Select an item", TextSize = Theme.TextSize - 1, TextWrapped = true,
+		Text = "Select an item", TextSize = Theme.Small + 1, TextWrapped = true,
 		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
 		TextColor3 = Color3.fromRGB(205, 215, 232), Parent = metaScroll,
 	})
 
-	local actions = new("Frame", { Name = "Actions", Parent = detailsPage })
+	local modalBackdrop = new("TextButton", {
+		Name = "ActionModalBackdrop", Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.fromRGB(0, 0, 0), BackgroundTransparency = 0.55,
+		Text = "", ZIndex = 60, Visible = false, Parent = panel,
+	})
+
+	local modalSheet = new("Frame", {
+		Name = "ActionModalSheet", Size = UDim2.new(1, -24, 0, 270),
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		BackgroundColor3 = Theme.Surface, ZIndex = 61, Parent = modalBackdrop,
+	})
+	corner(modalSheet, Theme.Radius)
+	stroke(modalSheet, Theme.Stroke, 1)
+	pad(modalSheet, 12, 10, 12, 12)
+
+	local modalHeader = new("Frame", {
+		Size = UDim2.new(1, 0, 0, 32), ZIndex = 62, Parent = modalSheet,
+	})
+	new("TextLabel", {
+		Size = UDim2.new(1, -40, 1, 0), Text = "Actions & Exports",
+		Font = Theme.FontBold, TextSize = Theme.TextSize,
+		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 63, Parent = modalHeader,
+	})
+	local modalCloseBtn = iconButton(modalHeader, Icons.close, Theme.Danger, 1)
+	modalCloseBtn.Size = UDim2.fromOffset(30, 30)
+	modalCloseBtn.AnchorPoint = Vector2.new(1, 0.5)
+	modalCloseBtn.Position = UDim2.new(1, 0, 0.5, 0)
+	modalCloseBtn.ZIndex = 63
+
+	local actions = new("Frame", {
+		Name = "Actions", Size = UDim2.new(1, 0, 1, -40), Position = UDim2.new(0, 0, 0, 40),
+		ZIndex = 62, Parent = modalSheet,
+	})
 	local grid = Instance.new("UIGridLayout")
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
-	grid.CellPadding = UDim2.fromOffset(6, 6)
+	grid.CellPadding = UDim2.fromOffset(8, 8)
+	grid.FillDirectionMaxCells = 3
+	grid.CellSize = UDim2.new(1 / 3, -6, 0, TOUCH and 56 or 52)
 	grid.Parent = actions
 
 	local copyPathBtn = tile(actions, Icons.path,    "Path",     1)
@@ -648,7 +698,15 @@ return function(config)
 	local sndPlayBtn  = tile(actions, Icons.snd,     "Sound",    6, Theme.Success)
 	local sndStopBtn  = tile(actions, Icons.stop,    "Stop",     7, Theme.Danger)
 	local animBtn     = tile(actions, Icons.anim,    "Anim",     8)
-	local copySrcBtn  = tile(actions, Icons.copySrc, "Copy Src", 9)
+	local dlAssetBtn  = tile(actions, Icons.dl,      "Download", 9, Theme.Warn)
+	local copySrcBtn  = tile(actions, Icons.copySrc, "Copy Src", 10)
+
+	local function setModalOpen(open)
+		modalBackdrop.Visible = open and true or false
+	end
+	moreBtn.Activated:Connect(function() setModalOpen(not modalBackdrop.Visible) end)
+	modalCloseBtn.Activated:Connect(function() setModalOpen(false) end)
+	modalBackdrop.Activated:Connect(function() setModalOpen(false) end)
 
 	local NAV = Theme.Nav
 	local nav = new("Frame", {
@@ -799,18 +857,11 @@ return function(config)
 			detailsPage.Size = UDim2.new(0.6, -4, 1, 0)
 		end
 
-		local detailsW = compact and (w - 16) or ((w - 16) * 0.6 - 4)
-		local cols = detailsW >= 440 and 9 or 5
-		local rows = math.ceil(9 / cols)
-		local gap = 6
-		local tileH = TOUCH and 46 or 42
-		local actionsH = rows * tileH + (rows - 1) * gap
-		grid.FillDirectionMaxCells = cols
-		grid.CellSize = UDim2.new(1 / cols, -math.ceil(gap * (cols - 1) / cols), 0, tileH)
-		actions.Size = UDim2.new(1, 0, 0, actionsH)
-		actions.Position = UDim2.new(0, 0, 1, -actionsH)
 		middle.Position = UDim2.new(0, 0, 0, B + 6)
-		middle.Size = UDim2.new(1, 0, 1, -(B + 6 + actionsH + 6))
+		middle.Size = UDim2.new(1, 0, 1, -(B + 6))
+
+		local sheetH = math.clamp(h - 24, 210, 320)
+		modalSheet.Size = UDim2.new(1, -24, 0, sheetH)
 
 		applyPages()
 	end
@@ -875,14 +926,17 @@ return function(config)
 			close = closeBtn,
 			vpTab = vpTabBtn,
 			srcTab = srcTabBtn,
+			more = moreBtn,
 			sndPlay = sndPlayBtn,
 			sndStop = sndStopBtn,
 			anim = animBtn,
+			download = dlAssetBtn,
 			copySrc = copySrcBtn,
 			rot = rotBtn,
 			zoomIn = zoomIn,
 			zoomOut = zoomOut,
 			hl = hlBtn,
+			fx = fxBtn,
 			copyPath = copyPathBtn,
 			json = jsonBtn,
 			rbxm = rbxmBtn,
@@ -901,6 +955,7 @@ return function(config)
 		setPath = function(t) pathLbl.Text = tostring(t) end,
 		showPage = showPage,
 		setMode = setMode,
+		setModalOpen = setModalOpen,
 		toast = toast,
 		isCompact = function() return state.compact end,
 		iconForClass = iconForClass,
