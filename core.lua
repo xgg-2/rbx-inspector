@@ -31,6 +31,8 @@ return function(buildUi)
 	local previewWorld = nil
 	local previewClone = nil
 	local previewGuiHolder = nil
+	local previewGuiScale = nil
+	local guiFitMode = true
 	local previewVfxLayer = nil
 	local previewCamConn = nil
 	local activeHighlight = nil
@@ -223,6 +225,7 @@ return function(buildUi)
 	end
 
 	local function clearGuiPreview()
+		previewGuiScale = nil
 		if previewGuiHolder then
 			pcall(function() previewGuiHolder:Destroy() end)
 			previewGuiHolder = nil
@@ -299,8 +302,6 @@ return function(buildUi)
 
 		local cam = ui.vpCam
 		if not cam then return nil end
-		local vpSize = ui.vp.AbsoluteSize
-		if vpSize.X <= 1 or vpSize.Y <= 1 then vpSize = cardSize end
 
 		local screenPt, onScreen = cam:WorldToViewportPoint(worldPos or centerFallback)
 		if screenPt.Z <= 0.05 then return nil end
@@ -496,6 +497,21 @@ return function(buildUi)
 		return "-- Source unavailable on client"
 	end
 
+	local function updateGuiScale()
+		if not previewGuiHolder or not previewGuiScale then return end
+		if not guiFitMode then
+			previewGuiScale.Scale = 1
+			return
+		end
+		local cardSize = previewGuiHolder.AbsoluteSize
+		local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+		if cardSize.X > 10 and cardSize.Y > 10 and vp.X > 10 and vp.Y > 10 then
+			local sx = (cardSize.X - 12) / vp.X
+			local sy = (cardSize.Y - 12) / vp.Y
+			previewGuiScale.Scale = math.clamp(math.min(sx, sy), 0.18, 1.25)
+		end
+	end
+
 	local function buildGuiPreview(inst)
 		clearGuiPreview()
 		local parentCard = ui.vp.Parent
@@ -511,34 +527,56 @@ return function(buildUi)
 		holder.Parent = parentCard
 		previewGuiHolder = holder
 
+		local stage = Instance.new("Frame")
+		stage.Name = "GuiStage"
+		stage.AnchorPoint = Vector2.new(0.5, 0.5)
+		stage.Position = UDim2.fromScale(0.5, 0.5)
+		stage.Size = UDim2.fromScale(1, 1)
+		stage.BackgroundTransparency = 1
+		stage.BorderSizePixel = 0
+		stage.Parent = holder
+
+		local scale = Instance.new("UIScale")
+		scale.Scale = 1
+		scale.Parent = stage
+		previewGuiScale = scale
+
 		local okC, cloned = pcall(function() return inst:Clone() end)
 		if not okC or not cloned then
 			holder:Destroy()
 			previewGuiHolder = nil
+			previewGuiScale = nil
 			return false
 		end
 
 		if cloned:IsA("LayerCollector") then
 			for _, ch in ipairs(cloned:GetChildren()) do
-				if ch:IsA("GuiObject") then
-					ch.Parent = holder
+				if ch:IsA("GuiObject") or ch:IsA("UIComponent") then
+					ch.Parent = stage
 				end
 			end
 			cloned:Destroy()
 		elseif cloned:IsA("GuiObject") then
-			cloned.Parent = holder
+			cloned.Parent = stage
 		else
 			holder:Destroy()
 			previewGuiHolder = nil
+			previewGuiScale = nil
 			return false
 		end
 
-		for _, d in ipairs(holder:GetDescendants()) do
+		for _, d in ipairs(stage:GetDescendants()) do
 			if d:IsA("LocalScript") or d:IsA("Script") then
 				pcall(function() d:Destroy() end)
+			elseif d:IsA("GuiObject") then
+				pcall(function()
+					d.Visible = true
+					if d:IsA("GuiButton") then d.Active = false end
+				end)
 			end
 		end
 
+		updateGuiScale()
 		ui.previewHint.Visible = false
 		return true
 	end
@@ -681,7 +719,7 @@ return function(buildUi)
 			return
 		end
 
-		local meshes, parts, scripts, sounds, anims, vfx = 0, 0, 0, 0, 0, 0
+		local meshes, parts, scripts, sounds, anims, vfx, guis = 0, 0, 0, 0, 0, 0, 0
 		local okD, desc = pcall(function() return inst:GetDescendants() end)
 		if okD and type(desc) == "table" then
 			for _, d in ipairs(desc) do
@@ -691,12 +729,13 @@ return function(buildUi)
 				if d:IsA("Sound") then sounds += 1 end
 				if d:IsA("Animation") then anims += 1 end
 				if d:IsA("ParticleEmitter") or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles") or d:IsA("Beam") then vfx += 1 end
+				if d:IsA("GuiObject") or d:IsA("LayerCollector") then guis += 1 end
 			end
 		end
-		local asset = tostring(safeProp(inst, "SoundId") or safeProp(inst, "AnimationId") or safeProp(inst, "MeshId") or safeProp(inst, "TextureId") or "")
+		local asset = tostring(safeProp(inst, "SoundId") or safeProp(inst, "AnimationId") or safeProp(inst, "MeshId") or safeProp(inst, "TextureId") or safeProp(inst, "Image") or "")
 		local lines = {
 			"Name: " .. tostring(inst.Name) .. " | Class: " .. tostring(inst.ClassName),
-			string.format("P:%d · M:%d · S:%d · SND:%d · ANM:%d · VFX:%d", parts, meshes, scripts, sounds, anims, vfx),
+			string.format("P:%d · M:%d · S:%d · SND:%d · ANM:%d · VFX:%d · GUI:%d", parts, meshes, scripts, sounds, anims, vfx, guis),
 		}
 		if asset ~= "" then table.insert(lines, "Asset: " .. asset) end
 		ui.metaBox.Text = table.concat(lines, "\n")
@@ -758,6 +797,19 @@ return function(buildUi)
 				if tex ~= "" then table.insert(props, string.format('<Content name="Texture"><url>%s</url></Content>', xmlEscape(tex))) end
 				table.insert(props, string.format('<float name="Rate">%s</float>', tostring(rate)))
 				table.insert(props, string.format('<float name="LightEmission">%s</float>', tostring(lightEm)))
+			elseif inst:IsA("ImageLabel") or inst:IsA("ImageButton") then
+				local img = tostring(safeProp(inst, "Image") or "")
+				if img ~= "" then table.insert(props, string.format('<Content name="Image"><url>%s</url></Content>', xmlEscape(img))) end
+			elseif inst:IsA("TextLabel") or inst:IsA("TextButton") or inst:IsA("TextBox") then
+				local txt = tostring(safeProp(inst, "Text") or "")
+				table.insert(props, string.format('<string name="Text">%s</string>', xmlEscape(txt)))
+			end
+
+			if inst:IsA("GuiObject") then
+				local z = tonumber(safeProp(inst, "ZIndex")) or 1
+				local tr = tonumber(safeProp(inst, "BackgroundTransparency")) or 0
+				table.insert(props, string.format('<int name="ZIndex">%d</int>', z))
+				table.insert(props, string.format('<float name="BackgroundTransparency">%s</float>', tostring(tr)))
 			end
 
 			local kidsXml = {}
@@ -1004,6 +1056,12 @@ return function(buildUi)
 	ui.buttons.vpTab.Activated:Connect(function() setRightTab("VP") end)
 
 	ui.buttons.fx.Activated:Connect(function()
+		if previewGuiHolder then
+			guiFitMode = not guiFitMode
+			updateGuiScale()
+			ui.toast(guiFitMode and "GUI Fit mode" or "GUI 1:1 mode")
+			return
+		end
 		local n = pulseVfx(previewWorld or selectedItem)
 		ui.toast(n > 0 and ("Pulsed " .. tostring(n) .. " VFX") or "No VFX found", n > 0 and "success" or "error")
 	end)
@@ -1022,8 +1080,22 @@ return function(buildUi)
 		autoRotate = not autoRotate
 		ui.toast(autoRotate and "Auto-rotate on" or "Auto-rotate off")
 	end)
-	ui.buttons.zoomIn.Activated:Connect(function() camDistFactor = math.clamp(camDistFactor - 0.25, 0.5, 3.5) end)
-	ui.buttons.zoomOut.Activated:Connect(function() camDistFactor = math.clamp(camDistFactor + 0.25, 0.5, 3.5) end)
+	ui.buttons.zoomIn.Activated:Connect(function()
+		if previewGuiScale then
+			guiFitMode = false
+			previewGuiScale.Scale = math.clamp(previewGuiScale.Scale + 0.15, 0.2, 2.0)
+			return
+		end
+		camDistFactor = math.clamp(camDistFactor - 0.25, 0.5, 3.5)
+	end)
+	ui.buttons.zoomOut.Activated:Connect(function()
+		if previewGuiScale then
+			guiFitMode = false
+			previewGuiScale.Scale = math.clamp(previewGuiScale.Scale - 0.15, 0.2, 2.0)
+			return
+		end
+		camDistFactor = math.clamp(camDistFactor + 0.25, 0.5, 3.5)
+	end)
 	ui.buttons.hl.Activated:Connect(function()
 		if activeHighlight then clearHighlight() else applyHighlight(selectedItem) end
 	end)
@@ -1116,12 +1188,12 @@ return function(buildUi)
 		if not target or not fn then return end
 		local items = {}
 		for _, d in ipairs(target:GetDescendants()) do
-			if d:IsA("MeshPart") or d:IsA("SpecialMesh") or d:IsA("Sound") or d:IsA("Animation") or d:IsA("ParticleEmitter") or d:IsA("Fire") or d:IsA("Smoke") then
+			if d:IsA("MeshPart") or d:IsA("SpecialMesh") or d:IsA("Sound") or d:IsA("Animation") or d:IsA("ParticleEmitter") or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("ImageLabel") or d:IsA("ImageButton") then
 				table.insert(items, {
 					class = d.ClassName,
 					path = safeFullName(d),
 					meshId = tostring(safeProp(d, "MeshId") or ""),
-					textureId = tostring(safeProp(d, "TextureId") or safeProp(d, "Texture") or ""),
+					textureId = tostring(safeProp(d, "TextureId") or safeProp(d, "Texture") or safeProp(d, "Image") or ""),
 					soundId = tostring(safeProp(d, "SoundId") or ""),
 					animationId = tostring(safeProp(d, "AnimationId") or ""),
 				})
