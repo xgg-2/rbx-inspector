@@ -10,7 +10,7 @@ A modular Roblox asset and instance inspector for PC and mobile executors, split
 ## Run
 
 ```lua
-local BASE = "https://raw.githubusercontent.com/xgg-2/rbx-inspector/main"
+local BASE = "https://raw.githubusercontent.com/xgg-2/rbx-inspector/main/"
 local q = "?v=" .. tostring(os.time())
 local ui = loadstring(game:HttpGet(BASE .. "ui.lua" .. q))()
 local core = loadstring(game:HttpGet(BASE .. "core.lua" .. q))()
