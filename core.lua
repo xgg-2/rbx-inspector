@@ -139,6 +139,42 @@ return function(buildUi)
 		return false
 	end
 
+	local function evalColorSeq(seq, t)
+		if typeof(seq) ~= "ColorSequence" or #seq.Keypoints == 0 then
+			return Color3.fromRGB(160, 215, 255)
+		end
+		t = math.clamp(t, 0, 1)
+		local kp = seq.Keypoints
+		if #kp == 1 or t <= kp[1].Time then return kp[1].Value end
+		if t >= kp[#kp].Time then return kp[#kp].Value end
+		for i = 1, #kp - 1 do
+			local a, b = kp[i], kp[i + 1]
+			if t >= a.Time and t <= b.Time then
+				local alpha = (b.Time - a.Time) > 0 and ((t - a.Time) / (b.Time - a.Time)) or 0
+				return a.Value:Lerp(b.Value, alpha)
+			end
+		end
+		return kp[#kp].Value
+	end
+
+	local function evalNumSeq(seq, t, fallback)
+		if typeof(seq) ~= "NumberSequence" or #seq.Keypoints == 0 then
+			return fallback
+		end
+		t = math.clamp(t, 0, 1)
+		local kp = seq.Keypoints
+		if #kp == 1 or t <= kp[1].Time then return kp[1].Value end
+		if t >= kp[#kp].Time then return kp[#kp].Value end
+		for i = 1, #kp - 1 do
+			local a, b = kp[i], kp[i + 1]
+			if t >= a.Time and t <= b.Time then
+				local alpha = (b.Time - a.Time) > 0 and ((t - a.Time) / (b.Time - a.Time)) or 0
+				return a.Value + (b.Value - a.Value) * alpha
+			end
+		end
+		return kp[#kp].Value
+	end
+
 	local function clearHighlight()
 		if activeHighlight then
 			pcall(function() activeHighlight:Destroy() end)
@@ -241,9 +277,46 @@ return function(buildUi)
 		return out
 	end
 
-	local function spawnVfxSimBurst(emitters, countPerEmitter)
-		local parentCard = ui.vp.Parent
-		if not parentCard or #emitters == 0 then return 0 end
+	local function getEmitterWorldPos(em, fallbackCenter)
+		local parent = em.Parent
+		if typeof(parent) == "Instance" then
+			if parent:IsA("Attachment") then
+				local ok, cf = pcall(function() return parent.WorldCFrame end)
+				if ok then return cf.Position end
+			elseif parent:IsA("BasePart") then
+				return parent.Position
+			end
+		end
+		return fallbackCenter or Vector3.zero
+	end
+
+	local function projectToCard(worldPos, centerFallback)
+		local card = ui.vp.Parent
+		if not card then return nil end
+		local cardPos = card.AbsolutePosition
+		local cardSize = card.AbsoluteSize
+		if cardSize.X <= 1 or cardSize.Y <= 1 then return nil end
+
+		local cam = ui.vpCam
+		if not cam then return nil end
+		local vpSize = ui.vp.AbsoluteSize
+		if vpSize.X <= 1 or vpSize.Y <= 1 then vpSize = cardSize end
+
+		local screenPt, onScreen = cam:WorldToViewportPoint(worldPos or centerFallback)
+		if screenPt.Z <= 0.05 then return nil end
+
+		local px = (cardPos.X - ui.vp.AbsolutePosition.X) + screenPt.X
+		local py = (cardPos.Y - ui.vp.AbsolutePosition.Y) + screenPt.Y
+		local nx = math.clamp(px / cardSize.X, 0.05, 0.95)
+		local ny = math.clamp(py / cardSize.Y, 0.05, 0.95)
+		return nx, ny, screenPt.Z, onScreen
+	end
+
+	local activeParticles = {}
+
+	local function spawnProjectedParticles(emitters, centerFallback, burstCount)
+		local card = ui.vp.Parent
+		if not card or #emitters == 0 then return 0 end
 		if not previewVfxLayer or not previewVfxLayer.Parent then
 			local layer = Instance.new("Frame")
 			layer.Name = "VfxSimLayer"
@@ -251,71 +324,142 @@ return function(buildUi)
 			layer.BackgroundTransparency = 1
 			layer.ZIndex = 4
 			layer.ClipsDescendants = true
-			layer.Parent = parentCard
+			layer.Parent = card
 			previewVfxLayer = layer
 		end
 
 		local spawned = 0
 		for _, em in ipairs(emitters) do
-			local tex = tostring(safeProp(em, "Texture") or "")
-			local seq = safeProp(em, "Color")
-			local baseCol = Color3.fromRGB(140, 205, 255)
-			if typeof(seq) == "ColorSequence" and #seq.Keypoints > 0 then
-				baseCol = seq.Keypoints[1].Value
-			end
-			local n = math.clamp(countPerEmitter or 6, 2, 16)
-			for _ = 1, n do
-				spawned += 1
-				local p = Instance.new("ImageLabel")
-				p.BackgroundTransparency = 1
-				p.Image = tex ~= "" and tex or "rbxasset://textures/particles/sparkles_main.dds"
-				p.ImageColor3 = baseCol
-				p.Size = UDim2.fromOffset(18, 18)
-				p.Position = UDim2.new(0.5 + (math.random() - 0.5) * 0.45, 0, 0.5 + (math.random() - 0.5) * 0.45, 0)
-				p.AnchorPoint = Vector2.new(0.5, 0.5)
-				p.ZIndex = 4
-				p.Parent = previewVfxLayer
-				task.spawn(function()
-					local life = 0.55 + math.random() * 0.55
-					local dx = (math.random() - 0.5) * 0.35
-					local dy = -0.18 - math.random() * 0.35
-					local t0 = os.clock()
-					while p.Parent and (os.clock() - t0) < life do
-						local a = (os.clock() - t0) / life
-						p.Position = UDim2.new(p.Position.X.Scale + dx * 0.03, 0, p.Position.Y.Scale + dy * 0.03, 0)
-						p.ImageTransparency = a
-						local sz = math.floor(16 + a * 26)
-						p.Size = UDim2.fromOffset(sz, sz)
-						task.wait(0.03)
-					end
-					pcall(function() p:Destroy() end)
-				end)
+			local worldPos = getEmitterWorldPos(em, centerFallback)
+			local nx, ny, depth = projectToCard(worldPos, centerFallback)
+			if nx then
+				local tex = tostring(safeProp(em, "Texture") or "")
+				if tex == "" then tex = "rbxasset://textures/particles/sparkles_main.dds" end
+				local colorSeq = safeProp(em, "Color")
+				local sizeSeq = safeProp(em, "Size")
+				local transSeq = safeProp(em, "Transparency")
+				local rotSpeed = tonumber(safeProp(em, "RotSpeed")) or 0
+				local lightEm = tonumber(safeProp(em, "LightEmission")) or 0
+				local lifetimeRange = safeProp(em, "Lifetime")
+				local lifeMin, lifeMax = 0.55, 1.05
+				if typeof(lifetimeRange) == "NumberRange" then
+					lifeMin = math.clamp(lifetimeRange.Min, 0.2, 2.2)
+					lifeMax = math.clamp(lifetimeRange.Max, lifeMin, 2.6)
+				end
+				local speedRange = safeProp(em, "Speed")
+				local spd = 0.22
+				if typeof(speedRange) == "NumberRange" then
+					spd = math.clamp((speedRange.Min + speedRange.Max) * 0.012, 0.05, 0.65)
+				end
+
+				local count = math.clamp(burstCount or 4, 1, 12)
+				for _ = 1, count do
+					spawned += 1
+					local lbl = Instance.new("ImageLabel")
+					lbl.BackgroundTransparency = 1
+					lbl.Image = tex
+					lbl.AnchorPoint = Vector2.new(0.5, 0.5)
+					lbl.ZIndex = 4
+					lbl.Parent = previewVfxLayer
+
+					local angle = math.random() * math.pi * 2
+					local spread = (0.04 + math.random() * 0.14) * spd * 3.2
+					local p = {
+						lbl = lbl,
+						emitter = em,
+						centerFallback = centerFallback,
+						nx = nx + (math.random() - 0.5) * 0.04,
+						ny = ny + (math.random() - 0.5) * 0.04,
+						vx = math.cos(angle) * spread,
+						vy = math.sin(angle) * spread - spd * 0.35,
+						age = 0,
+						life = lifeMin + math.random() * (lifeMax - lifeMin),
+						rot = math.random() * 360,
+						rotVel = (rotSpeed ~= 0 and rotSpeed or (math.random() - 0.5) * 140),
+						colorSeq = colorSeq,
+						sizeSeq = sizeSeq,
+						transSeq = transSeq,
+						lightEm = lightEm,
+						depthScale = math.clamp(14 / math.max(depth, 3), 0.55, 1.45),
+					}
+					table.insert(activeParticles, p)
+				end
 			end
 		end
 		return spawned
 	end
 
+	local function stepProjectedParticles(dt)
+		if #activeParticles == 0 then return end
+		for i = #activeParticles, 1, -1 do
+			local p = activeParticles[i]
+			p.age += dt
+			if p.age >= p.life or not p.lbl or not p.lbl.Parent then
+				if p.lbl then pcall(function() p.lbl:Destroy() end) end
+				table.remove(activeParticles, i)
+			else
+				local t = p.age / p.life
+				if p.emitter and p.emitter.Parent then
+					local wp = getEmitterWorldPos(p.emitter, p.centerFallback)
+					local bx, by, depth = projectToCard(wp, p.centerFallback)
+					if bx then
+						p.nx = bx + p.vx * p.age
+						p.ny = by + p.vy * p.age
+						p.depthScale = math.clamp(14 / math.max(depth, 3), 0.55, 1.45)
+					else
+						p.nx += p.vx * dt
+						p.ny += p.vy * dt
+					end
+				else
+					p.nx += p.vx * dt
+					p.ny += p.vy * dt
+				end
+				p.rot += p.rotVel * dt
+
+				local col = evalColorSeq(p.colorSeq, t)
+				local sz = evalNumSeq(p.sizeSeq, t, 1.2)
+				local tr = evalNumSeq(p.transSeq, t, 0.15)
+				local pxSize = math.clamp(sz * 14 * p.depthScale, 10, 68)
+
+				p.lbl.Position = UDim2.fromScale(math.clamp(p.nx, 0.02, 0.98), math.clamp(p.ny, 0.02, 0.98))
+				p.lbl.Size = UDim2.fromOffset(pxSize, pxSize)
+				p.lbl.Rotation = p.rot
+				p.lbl.ImageColor3 = col
+				p.lbl.ImageTransparency = math.clamp(tr * 0.65 + t * 0.35, 0, 0.95)
+			end
+		end
+	end
+
 	local function pulseVfx(root)
 		if not root then return 0 end
 		local count = 0
+		local emitters = collectEmitters(root)
+		for _, d in ipairs(emitters) do
+			count += 1
+			pcall(function()
+				d.Enabled = true
+				local rate = tonumber(d.Rate) or 20
+				d:Emit(math.clamp(rate, 12, 60))
+			end)
+		end
 		local ok, desc = pcall(function() return root:GetDescendants() end)
-		if not ok or type(desc) ~= "table" then return 0 end
-		for _, d in ipairs(desc) do
-			if d:IsA("ParticleEmitter") then
-				count += 1
-				pcall(function()
-					d.Enabled = true
-					local rate = tonumber(d.Rate) or 20
-					d:Emit(math.clamp(rate, 12, 60))
-				end)
-			elseif d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles") or d:IsA("Beam") then
-				count += 1
-				pcall(function() d.Enabled = true end)
+		if ok and type(desc) == "table" then
+			for _, d in ipairs(desc) do
+				if d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles") or d:IsA("Beam") then
+					count += 1
+					pcall(function() d.Enabled = true end)
+				end
 			end
 		end
-		local emitters = collectEmitters(root)
 		if #emitters > 0 then
-			spawnVfxSimBurst(emitters, 5)
+			local center = Vector3.zero
+			if previewClone and previewClone:IsA("Model") then
+				local okB, bCf = pcall(function() return previewClone:GetBoundingBox() end)
+				if okB then center = bCf.Position end
+			elseif previewClone and previewClone:IsA("BasePart") then
+				center = previewClone.Position
+			end
+			spawnProjectedParticles(emitters, center, 5)
 		end
 		return count
 	end
@@ -401,6 +545,7 @@ return function(buildUi)
 
 	local function buildPreview(inst)
 		clearPreview()
+		table.clear(activeParticles)
 		for _, ch in ipairs(ui.vp:GetChildren()) do
 			if not ch:IsA("Camera") then ch:Destroy() end
 		end
@@ -471,7 +616,6 @@ return function(buildUi)
 
 		previewClone = targetToMount
 		ui.previewHint.Visible = false
-		pulseVfx(world)
 
 		local cf, size = CFrame.new(), Vector3.new(4, 4, 4)
 		if targetToMount:IsA("Model") then
@@ -481,19 +625,12 @@ return function(buildUi)
 			cf, size = targetToMount.CFrame, targetToMount.Size
 		end
 
+		local emitters = collectEmitters(world)
 		local baseRadius = math.max(size.Magnitude * 0.72, 3.0)
 		local fxAcc = 0
 		previewCamConn = RunService.RenderStepped:Connect(function(dt)
 			if not ui.vp.Parent or not previewWorld or not ui.vp.Visible then return end
 			if autoRotate then camYaw += dt * 0.65 end
-			fxAcc += dt
-			if fxAcc >= 1.25 then
-				fxAcc = 0
-				local emitters = collectEmitters(previewWorld)
-				if #emitters > 0 then
-					spawnVfxSimBurst(emitters, 3)
-				end
-			end
 			local r = baseRadius * camDistFactor
 			local pos = cf.Position + Vector3.new(
 				math.cos(camYaw) * math.cos(camPitch) * r,
@@ -501,7 +638,15 @@ return function(buildUi)
 				math.sin(camYaw) * math.cos(camPitch) * r
 			)
 			ui.vpCam.CFrame = CFrame.lookAt(pos, cf.Position)
+
+			fxAcc += dt
+			if #emitters > 0 and fxAcc >= 0.24 then
+				fxAcc = 0
+				spawnProjectedParticles(emitters, cf.Position, 2)
+			end
+			stepProjectedParticles(dt)
 		end)
+		pulseVfx(world)
 	end
 
 	local function loadScriptSource(inst)
