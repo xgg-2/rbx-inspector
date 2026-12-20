@@ -243,7 +243,7 @@ local function tint(color, names)
 end
 tint(Color3.fromRGB(232, 189, 92), { "folder", "database", "flag" })
 tint(Color3.fromRGB(110, 170, 255), { "script", "box", "code" })
-tint(Color3.fromRGB(110, 205, 190), { "cube", "square", "diamond", "globe", "mountain" })
+tint(Color3.fromRGB(110, 205, 190), { "cube", "square", "diamond", "globe", "mountain", "model", "mesh", "union" })
 tint(Color3.fromRGB(110, 214, 152), { "speaker", "play", "sliders" })
 tint(Color3.fromRGB(188, 156, 255), { "window", "text", "image", "monitor" })
 tint(Color3.fromRGB(250, 160, 100), { "signal", "zap" })
@@ -254,8 +254,8 @@ local ClassIcons = {
 	ReplicatedStorage = "database", ReplicatedFirst = "database", ServerStorage = "database",
 	ServerScriptService = "script", StarterGui = "monitor", StarterPack = "box",
 	StarterPlayer = "person", SoundService = "speaker", Teams = "flag", CoreGui = "monitor",
-	Folder = "folder", Model = "cube", Part = "square", MeshPart = "diamond",
-	UnionOperation = "diamond", SpawnLocation = "crosshair", Seat = "square", VehicleSeat = "square",
+	Folder = "folder", Model = "model", Part = "cube", MeshPart = "mesh",
+	UnionOperation = "union", SpawnLocation = "crosshair", Seat = "cube", VehicleSeat = "cube",
 	Script = "script", LocalScript = "script", ModuleScript = "box",
 	RemoteEvent = "signal", RemoteFunction = "signal", UnreliableRemoteEvent = "signal",
 	BindableEvent = "zap", BindableFunction = "zap",
@@ -272,9 +272,9 @@ local ClassIcons = {
 }
 
 local IsAFallbacks = {
-	{ "LuaSourceContainer", "script" }, { "BasePart", "square" }, { "GuiObject", "window" },
+	{ "LuaSourceContainer", "script" }, { "BasePart", "cube" }, { "GuiObject", "window" },
 	{ "LayerCollector", "monitor" }, { "ValueBase", "hash" }, { "Light", "bulb" },
-	{ "JointInstance", "link" }, { "Constraint", "link" }, { "Model", "cube" },
+	{ "JointInstance", "link" }, { "Constraint", "link" }, { "Model", "model" },
 	{ "PostEffect", "sparkle" },
 }
 
@@ -348,9 +348,153 @@ local function buildIcon(name, size)
 	return root
 end
 
+local Lucide = {
+	["app-window"] = { 16898612629, 612, 820 },
+	["arrow-up"] = { 16898612629, 967, 355 },
+	["bookmark"] = { 16898612819, 514, 918 },
+	["box"] = { 16898612819, 771, 196 },
+	["boxes"] = { 16898612819, 196, 771 },
+	["braces"] = { 16898612819, 147, 820 },
+	["camera"] = { 16898612819, 967, 563 },
+	["check"] = { 16898612819, 710, 869 },
+	["chevron-down"] = { 16898612819, 196, 918 },
+	["chevron-left"] = { 16898612819, 404, 967 },
+	["chevron-right"] = { 16898612819, 869, 759 },
+	["circle"] = { 16898613044, 771, 355 },
+	["circle-alert"] = { 16898612819, 918, 808 },
+	["circle-stop"] = { 16898613044, 49, 820 },
+	["code"] = { 16898613044, 355, 869 },
+	["combine"] = { 16898613044, 612, 869 },
+	["component"] = { 16898613044, 967, 49 },
+	["copy"] = { 16898613044, 918, 612 },
+	["copy-plus"] = { 16898613044, 355, 918 },
+	["corner-down-right"] = { 16898613044, 710, 820 },
+	["crosshair"] = { 16898613044, 453, 869 },
+	["database"] = { 16898613044, 710, 869 },
+	["diamond"] = { 16898613044, 196, 918 },
+	["download"] = { 16898613044, 820, 906 },
+	["ellipsis"] = { 16898613353, 771, 49 },
+	["eye"] = { 16898613353, 771, 563 },
+	["file"] = { 16898613353, 820, 661 },
+	["file-code"] = { 16898613353, 869, 49 },
+	["filter"] = { 16898613353, 612, 869 },
+	["flag"] = { 16898613353, 98, 918 },
+	["folder"] = { 16898613353, 404, 967 },
+	["globe"] = { 16898613509, 771, 563 },
+	["hash"] = { 16898613509, 147, 771 },
+	["image"] = { 16898613509, 306, 918 },
+	["info"] = { 16898613509, 612, 869 },
+	["lightbulb"] = { 16898613509, 918, 196 },
+	["link"] = { 16898613509, 918, 453 },
+	["list-tree"] = { 16898613509, 453, 967 },
+	["locate"] = { 16898613509, 869, 857 },
+	["lock"] = { 16898613509, 918, 857 },
+	["maximize-2"] = { 16898613613, 820, 514 },
+	["minus"] = { 16898613613, 771, 196 },
+	["monitor"] = { 16898613613, 404, 820 },
+	["mountain"] = { 16898613613, 869, 612 },
+	["package"] = { 16898613613, 918, 196 },
+	["pencil"] = { 16898613699, 820, 257 },
+	["play"] = { 16898613699, 918, 257 },
+	["plus"] = { 16898613699, 257, 918 },
+	["radio"] = { 16898613699, 306, 918 },
+	["refresh-cw"] = { 16898613699, 404, 869 },
+	["rotate-cw"] = { 16898613699, 869, 453 },
+	["scan"] = { 16898613699, 967, 196 },
+	["search"] = { 16898613699, 918, 857 },
+	["sliders-horizontal"] = { 16898613777, 820, 355 },
+	["sparkles"] = { 16898613777, 918, 49 },
+	["square"] = { 16898613777, 869, 710 },
+	["star"] = { 16898613777, 967, 147 },
+	["sun"] = { 16898613777, 967, 453 },
+	["trash-2"] = { 16898613869, 257, 918 },
+	["type"] = { 16898613869, 967, 257 },
+	["user"] = { 16898613869, 661, 869 },
+	["users"] = { 16898613869, 967, 98 },
+	["video"] = { 16898613869, 355, 967 },
+	["volume-2"] = { 16898613869, 771, 808 },
+	["wrench"] = { 16898613869, 820, 906 },
+	["x"] = { 16898613869, 869, 906 },
+	["zap"] = { 16898613869, 918, 906 },
+}
+
+local IconMap = {
+	chevronL = "chevron-left",
+	chevronR = "chevron-right",
+	chevronD = "chevron-down",
+	up = "arrow-up",
+	min = "minus",
+	close = "x",
+	plus = "plus",
+	restore = "maximize-2",
+	search = "search",
+	list = "list-tree",
+	info = "info",
+	check = "check",
+	eye = "eye",
+	cube = "box",
+	code = "code",
+	rotate = "rotate-cw",
+	scan = "scan",
+	crosshair = "crosshair",
+	link = "link",
+	braces = "braces",
+	box = "package",
+	enter = "corner-down-right",
+	download = "download",
+	file = "file",
+	speaker = "volume-2",
+	stop = "circle-stop",
+	play = "play",
+	copy = "copy",
+	folder = "folder",
+	square = "square",
+	diamond = "diamond",
+	script = "file-code",
+	signal = "radio",
+	zap = "zap",
+	person = "user",
+	users = "users",
+	camera = "camera",
+	tool = "wrench",
+	window = "app-window",
+	text = "type",
+	image = "image",
+	bulb = "lightbulb",
+	sparkle = "sparkles",
+	hash = "hash",
+	globe = "globe",
+	sun = "sun",
+	database = "database",
+	monitor = "monitor",
+	flag = "flag",
+	sliders = "sliders-horizontal",
+	mountain = "mountain",
+	dot = "circle",
+	model = "boxes",
+	mesh = "component",
+	union = "combine",
+	trash = "trash-2",
+	pencil = "pencil",
+	clone = "copy-plus",
+	video = "video",
+	ellipsis = "ellipsis",
+	filter = "filter",
+	locate = "locate",
+	refresh = "refresh-cw",
+	lock = "lock",
+	bookmark = "bookmark",
+	star = "star",
+	alert = "circle-alert",
+}
+
 local templates = {}
 
 local function paintIcon(root, color)
+	if root:IsA("ImageLabel") then
+		root.ImageColor3 = color
+		return
+	end
 	for _, d in ipairs(root:GetDescendants()) do
 		if d:IsA("UIStroke") then
 			d.Color = color
@@ -361,6 +505,20 @@ local function paintIcon(root, color)
 end
 
 local function newIcon(name, parent, size, color)
+	local data = Lucide[IconMap[name] or name]
+	if data then
+		local img = Instance.new("ImageLabel")
+		img.BackgroundTransparency = 1
+		img.BorderSizePixel = 0
+		img.Image = "rbxassetid://" .. data[1]
+		img.ImageRectSize = Vector2.new(48, 48)
+		img.ImageRectOffset = Vector2.new(data[2], data[3])
+		img.ImageColor3 = color or Theme.Text
+		img.ScaleType = Enum.ScaleType.Fit
+		img.Size = UDim2.fromOffset(size, size)
+		img.Parent = parent
+		return img
+	end
 	local key = name .. ":" .. tostring(size)
 	local tpl = templates[key]
 	if not tpl then
@@ -647,7 +805,7 @@ return function(config)
 	searchIcon.Position = UDim2.new(0, 20, 0.5, 0)
 	local searchBox = new("TextBox", {
 		Name = "Search", Size = UDim2.new(1, -78, 1, 0), Position = UDim2.new(0, 38, 0, 0),
-		PlaceholderText = "Search this branch…", PlaceholderColor3 = Theme.SubText,
+		PlaceholderText = "Search here · try c:Sound", PlaceholderColor3 = Theme.SubText,
 		Text = "", ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = searchWrap,
 	})
@@ -872,7 +1030,7 @@ return function(config)
 	local tabDefs = {
 		{ id = "view", icon = "eye", label = "Preview", short = "View" },
 		{ id = "src", icon = "code", label = "Source", short = "Code" },
-		{ id = "props", icon = "list", label = "Properties", short = "Props" },
+		{ id = "props", icon = "sliders", label = "Properties", short = "Props" },
 	}
 	for i, d in ipairs(tabDefs) do
 		local b = new("TextButton", {
@@ -954,62 +1112,126 @@ return function(config)
 	})
 	stack(srcHolder, Enum.FillDirection.Vertical, 0)
 
-	local propsScroll = scroller(contentCard, {
-		Name = "Properties", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Surface,
-		BackgroundTransparency = 0, ZIndex = 10, Visible = false,
+	local propsWrap = new("Frame", {
+		Name = "PropertiesWrap", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Surface,
+		BackgroundTransparency = 0, ZIndex = 10, Visible = false, Parent = contentCard,
 	})
-	pad(propsScroll, 0, 4, 0, 8)
+	local FILTER_H = 34
+	local filterWrap = new("Frame", {
+		Size = UDim2.new(1, -16, 0, FILTER_H), Position = UDim2.fromOffset(8, 8),
+		BackgroundColor3 = Theme.Surface2, Parent = propsWrap,
+	})
+	corner(filterWrap, Theme.RadiusSm)
+	local filterIcon = newIcon("search", filterWrap, 14, Theme.SubText)
+	filterIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+	filterIcon.Position = UDim2.new(0, 17, 0.5, 0)
+	local propsFilter = new("TextBox", {
+		Size = UDim2.new(1, -44, 1, 0), Position = UDim2.new(0, 32, 0, 0),
+		PlaceholderText = "Filter properties", PlaceholderColor3 = Theme.SubText, Text = "",
+		ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = Theme.Small + 1, Parent = filterWrap,
+	})
+	local propsScroll = scroller(propsWrap, {
+		Name = "Properties", Position = UDim2.fromOffset(0, FILTER_H + 16),
+		Size = UDim2.new(1, 0, 1, -(FILTER_H + 16)),
+	})
+	pad(propsScroll, 0, 2, 0, 8)
 	stack(propsScroll, Enum.FillDirection.Vertical, 0)
 
 	local PROP_H = TOUCH and 38 or 30
-	local function setProps(rows)
+	local propRows, collapsed = {}, {}
+	local renderProps
+	renderProps = function()
 		for _, c in ipairs(propsScroll:GetChildren()) do
 			if c:IsA("GuiObject") then c:Destroy() end
 		end
-		for i, r in ipairs(rows or {}) do
+		local q = string.lower(propsFilter.Text)
+		local groups, cur = {}, nil
+		for _, r in ipairs(propRows) do
 			if r.header then
-				local h = new("Frame", { Size = UDim2.new(1, 0, 0, 30), LayoutOrder = i, Parent = propsScroll })
-				new("TextLabel", {
-					Size = UDim2.new(1, -20, 1, -4), Position = UDim2.new(0, 12, 0, 6),
-					Text = string.upper(tostring(r.header)), Font = Theme.FontBold, TextSize = Theme.Small - 1,
-					TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Left, Parent = h,
-				})
-			else
-				local b = new("TextButton", {
-					Name = "Prop", Size = UDim2.new(1, 0, 0, PROP_H), Text = "", LayoutOrder = i,
+				cur = { title = r.header, rows = {} }
+				groups[#groups + 1] = cur
+			elseif cur and (q == "" or string.find(string.lower(tostring(r.name)), q, 1, true)) then
+				cur.rows[#cur.rows + 1] = r
+			end
+		end
+		local order = 0
+		for _, g in ipairs(groups) do
+			if #g.rows > 0 then
+				order += 1
+				local closed = collapsed[g.title] and q == ""
+				local h = new("TextButton", {
+					Size = UDim2.new(1, 0, 0, 34), Text = "", LayoutOrder = order,
 					BackgroundColor3 = Theme.Surface, Parent = propsScroll,
 				})
-				interactive(b, Theme.Surface, Theme.Surface2, Theme.Surface3)
+				interactive(h, Theme.Surface, Theme.Surface2, Theme.Surface3)
+				local ic = newIcon(closed and "chevronR" or "chevronD", h, 14, Theme.SubText)
+				ic.AnchorPoint = Vector2.new(0, 0.5)
+				ic.Position = UDim2.new(0, 12, 0.5, 0)
 				new("TextLabel", {
-					Size = UDim2.new(0.4, -12, 1, 0), Position = UDim2.new(0, 12, 0, 0),
-					Text = tostring(r.name), TextColor3 = Theme.SubText, TextSize = Theme.Small + 1,
-					TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Parent = b,
+					Size = UDim2.new(1, -90, 1, 0), Position = UDim2.new(0, 34, 0, 0),
+					Text = string.upper(g.title), Font = Theme.FontBold, TextSize = Theme.Small - 1,
+					TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Left, Parent = h,
 				})
-				local vx = 0
-				if r.color then
-					local sw = new("Frame", {
-						Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0, 0.5),
-						Position = UDim2.new(0.4, 0, 0.5, 0), BackgroundColor3 = r.color, Parent = b,
-					})
-					corner(sw, UDim.new(0, 4))
-					stroke(sw, Theme.Stroke, 1)
-					vx = 22
+				new("TextLabel", {
+					Size = UDim2.new(0, 40, 1, 0), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 0),
+					Text = tostring(#g.rows), TextColor3 = Theme.SubText, TextSize = Theme.Small,
+					TextXAlignment = Enum.TextXAlignment.Right, Parent = h,
+				})
+				h.Activated:Connect(function()
+					collapsed[g.title] = not collapsed[g.title]
+					renderProps()
+				end)
+				if not closed then
+					for _, r in ipairs(g.rows) do
+						order += 1
+						local b = new("TextButton", {
+							Name = "Prop", Size = UDim2.new(1, 0, 0, PROP_H), Text = "", LayoutOrder = order,
+							BackgroundColor3 = Theme.Surface, Parent = propsScroll,
+						})
+						interactive(b, Theme.Surface, Theme.Surface2, Theme.Surface3)
+						new("TextLabel", {
+							Size = UDim2.new(0.4, -12, 1, 0), Position = UDim2.new(0, 12, 0, 0),
+							Text = tostring(r.name), TextColor3 = Theme.SubText, TextSize = Theme.Small + 1,
+							TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Parent = b,
+						})
+						local vx = 0
+						if r.color then
+							local sw = new("Frame", {
+								Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0, 0.5),
+								Position = UDim2.new(0.4, 0, 0.5, 0), BackgroundColor3 = r.color, Parent = b,
+							})
+							corner(sw, UDim.new(0, 4))
+							stroke(sw, Theme.Stroke, 1)
+							vx = 22
+						end
+						new("TextLabel", {
+							Size = UDim2.new(0.6, -(12 + vx), 1, 0), Position = UDim2.new(0.4, vx, 0, 0),
+							Text = tostring(r.value), TextSize = Theme.Small + 1,
+							TextColor3 = r.readonly and Theme.SubText or Theme.Text,
+							TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Parent = b,
+						})
+						new("Frame", {
+							Size = UDim2.new(1, -24, 0, 1), Position = UDim2.new(0, 12, 1, -1),
+							BackgroundColor3 = Theme.Stroke, BackgroundTransparency = 0.5, Parent = b,
+						})
+						if r.onClick then b.Activated:Connect(r.onClick) end
+					end
 				end
-				new("TextLabel", {
-					Size = UDim2.new(0.6, -(12 + vx), 1, 0), Position = UDim2.new(0.4, vx, 0, 0),
-					Text = tostring(r.value), TextSize = Theme.Small + 1,
-					TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Parent = b,
-				})
-				new("Frame", {
-					Size = UDim2.new(1, -24, 0, 1), Position = UDim2.new(0, 12, 1, -1),
-					BackgroundColor3 = Theme.Stroke, BackgroundTransparency = 0.5, Parent = b,
-				})
-				if r.onClick then b.Activated:Connect(r.onClick) end
 			end
 		end
 	end
+	propsFilter:GetPropertyChangedSignal("Text"):Connect(function() renderProps() end)
+
+	local function setProps(rows, reset)
+		local pos = reset and Vector2.new(0, 0) or propsScroll.CanvasPosition
+		propRows = rows or {}
+		renderProps()
+		task.defer(function() propsScroll.CanvasPosition = pos end)
+	end
 
 	local srcToken = 0
+	local MAX_SRC_LINES = 6000
 	local function setSource(text, plain)
 		srcToken += 1
 		local my = srcToken
@@ -1019,48 +1241,74 @@ return function(config)
 		srcScroll.CanvasPosition = Vector2.new(0, 0)
 		local lines = string.split(tostring(text or ""), "\n")
 		local total = #lines
+		local shown = math.min(total, MAX_SRC_LINES)
 		local fontSize = TOUCH and 13 or 12
-		local gutterW = math.ceil(#tostring(total) * fontSize * 0.62) + 6
+		local gutterW = math.ceil(#tostring(shown) * fontSize * 0.62) + 6
+
+		local function note(msg, color, order)
+			new("TextLabel", {
+				Name = "Chunk", Size = UDim2.new(0, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.XY,
+				Text = msg, Font = Theme.Mono, TextSize = fontSize, TextColor3 = color,
+				TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = order, Parent = srcHolder,
+			})
+		end
+
 		task.spawn(function()
-			local block = nil
-			local CH, idx = 40, 0
-			for s = 1, total, CH do
-				if my ~= srcToken then return end
-				local e = math.min(total, s + CH - 1)
-				local rich, nums = {}, {}
-				for i = s, e do
-					local line = string.gsub(lines[i], "\r", "")
-					line = string.gsub(line, "\t", "    ")
-					if #line > 1200 then line = string.sub(line, 1, 1200) .. "…" end
-					local html
-					if plain then
-						html = escRich(line)
-					else
-						html, block = highlightLine(line, block)
+			local idx = 0
+			local ok, err = pcall(function()
+				local block, s = nil, 1
+				while s <= shown do
+					if my ~= srcToken then return end
+					local rich, nums, chars = {}, {}, 0
+					local i = s
+					while i <= shown and #rich < 40 and chars < 7000 do
+						local line = string.gsub(lines[i], "\r", "")
+						line = string.gsub(line, "\t", "    ")
+						if #line > 800 then line = string.sub(line, 1, 800) .. "..." end
+						local html
+						if plain then
+							html = escRich(line)
+						else
+							local okH, h, b = pcall(highlightLine, line, block)
+							if okH then
+								html, block = h, b
+							else
+								html = escRich(line)
+							end
+						end
+						rich[#rich + 1] = html
+						nums[#nums + 1] = tostring(i)
+						chars += #html + 1
+						i += 1
 					end
-					rich[#rich + 1] = html
-					nums[#nums + 1] = tostring(i)
+					idx += 1
+					local row = new("Frame", {
+						Name = "Chunk", Size = UDim2.new(0, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.XY,
+						LayoutOrder = idx, Parent = srcHolder,
+					})
+					stack(row, HORIZONTAL, 12)
+					new("TextLabel", {
+						Name = "Gutter", Size = UDim2.new(0, gutterW, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+						Text = table.concat(nums, "\n"), Font = Theme.Mono, TextSize = fontSize,
+						TextColor3 = Color3.fromRGB(88, 99, 118), TextXAlignment = Enum.TextXAlignment.Right,
+						TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = 1, Parent = row,
+					})
+					new("TextLabel", {
+						Name = "Code", Size = UDim2.new(0, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.XY,
+						Text = table.concat(rich, "\n"), Font = Theme.Mono, TextSize = fontSize,
+						TextColor3 = Color3.fromRGB(201, 209, 217), TextXAlignment = Enum.TextXAlignment.Left,
+						TextYAlignment = Enum.TextYAlignment.Top, RichText = true, TextWrapped = false,
+						TextSelectable = true, LayoutOrder = 2, Parent = row,
+					})
+					s = i
+					if idx % 3 == 0 then task.wait() end
 				end
-				idx += 1
-				local row = new("Frame", {
-					Name = "Chunk", Size = UDim2.new(0, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.XY,
-					LayoutOrder = idx, Parent = srcHolder,
-				})
-				stack(row, HORIZONTAL, 12)
-				new("TextLabel", {
-					Name = "Gutter", Size = UDim2.new(0, gutterW, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-					Text = table.concat(nums, "\n"), Font = Theme.Mono, TextSize = fontSize,
-					TextColor3 = Color3.fromRGB(88, 99, 118), TextXAlignment = Enum.TextXAlignment.Right,
-					TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = 1, Parent = row,
-				})
-				new("TextLabel", {
-					Name = "Code", Size = UDim2.new(0, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.XY,
-					Text = table.concat(rich, "\n"), Font = Theme.Mono, TextSize = fontSize,
-					TextColor3 = Color3.fromRGB(201, 209, 217), TextXAlignment = Enum.TextXAlignment.Left,
-					TextYAlignment = Enum.TextYAlignment.Top, RichText = true, TextWrapped = false,
-					TextSelectable = true, LayoutOrder = 2, Parent = row,
-				})
-				if idx % 3 == 0 then task.wait() end
+				if total > shown and my == srcToken then
+					note(string.format("-- ... %d more lines not shown", total - shown), Theme.SubText, idx + 1)
+				end
+			end)
+			if not ok and my == srcToken then
+				note("-- Couldn't render this source: " .. tostring(err), Theme.Danger, idx + 2)
 			end
 		end)
 	end
@@ -1131,6 +1379,53 @@ return function(config)
 	pad(sheetList, 8, 8, 8, 8)
 	stack(sheetList, Enum.FillDirection.Vertical, 4)
 
+	local promptSheet = new("Frame", {
+		Name = "PromptSheet", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, TOP + 40),
+		Size = UDim2.fromOffset(360, 190), BackgroundColor3 = Theme.Surface, Active = true, Visible = false,
+		Parent = backdrop,
+	})
+	corner(promptSheet, Theme.Radius)
+	stroke(promptSheet, Theme.Stroke, 1)
+	local promptTitle = new("TextLabel", {
+		Size = UDim2.new(1, -32, 0, 24), Position = UDim2.fromOffset(16, 14), Text = "",
+		Font = Theme.FontBold, TextSize = Theme.TextSize + 1, TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = promptSheet,
+	})
+	local promptHint = new("TextLabel", {
+		Size = UDim2.new(1, -32, 0, 16), Position = UDim2.fromOffset(16, 38), Text = "",
+		TextColor3 = Theme.SubText, TextSize = Theme.Small, TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = promptSheet,
+	})
+	local promptInputWrap = new("Frame", {
+		Size = UDim2.new(1, -32, 0, 42), Position = UDim2.fromOffset(16, 66),
+		BackgroundColor3 = Theme.Surface2, Parent = promptSheet,
+	})
+	corner(promptInputWrap, Theme.RadiusMd)
+	local promptStroke = stroke(promptInputWrap, Theme.Stroke, 1)
+	local promptBox = new("TextBox", {
+		Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(12, 0), Text = "",
+		ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left,
+		PlaceholderColor3 = Theme.SubText, Parent = promptInputWrap,
+	})
+	promptBox.Focused:Connect(function() tween(promptStroke, 0.15, { Color = Theme.Accent }) end)
+	promptBox.FocusLost:Connect(function() tween(promptStroke, 0.15, { Color = Theme.Stroke }) end)
+	local function mkPromptBtn(label, primary, xs, xo)
+		local b = new("TextButton", {
+			Size = UDim2.new(0.5, -22, 0, 40), Position = UDim2.new(xs, xo, 1, -56), Text = label,
+			Font = Theme.FontBold, TextColor3 = primary and Theme.OnAccent or Theme.Text,
+			BackgroundColor3 = primary and Theme.Accent or Theme.Surface2, Parent = promptSheet,
+		})
+		corner(b, Theme.RadiusMd)
+		if primary then
+			interactive(b, Theme.Accent, Theme.Accent:Lerp(Color3.new(1, 1, 1), 0.14), Theme.Accent:Lerp(Color3.new(0, 0, 0), 0.18))
+		else
+			interactive(b, Theme.Surface2, Theme.Surface3, Theme.Stroke)
+		end
+		return b
+	end
+	local promptCancel = mkPromptBtn("Cancel", false, 0, 16)
+	local promptApply = mkPromptBtn("Apply", true, 0.5, 6)
+
 	local function closeMenu()
 		if not backdrop.Visible then return end
 		tween(backdrop, 0.15, { BackgroundTransparency = 1 })
@@ -1141,7 +1436,39 @@ return function(config)
 	backdrop.Activated:Connect(closeMenu)
 	sheetClose.Activated:Connect(closeMenu)
 
+	local promptSubmit
+	local function submitPrompt()
+		local text, cb = promptBox.Text, promptSubmit
+		promptSubmit = nil
+		closeMenu()
+		if cb then cb(text) end
+	end
+	promptCancel.Activated:Connect(closeMenu)
+	promptApply.Activated:Connect(submitPrompt)
+	promptBox.FocusLost:Connect(function(enter)
+		if enter then submitPrompt() end
+	end)
+
+	local function openPrompt(def)
+		sheet.Visible = false
+		promptSheet.Visible = true
+		promptTitle.Text = def.title or ""
+		promptHint.Text = def.hint or ""
+		promptBox.Text = def.text or ""
+		promptBox.PlaceholderText = def.placeholder or ""
+		promptApply.Text = def.confirm or "Apply"
+		promptSubmit = def.onSubmit
+		promptSheet.Size = UDim2.fromOffset(math.min(380, panel.AbsoluteSize.X - 24), 190)
+		promptSheet.Position = UDim2.new(0.5, 0, 0, TOP + 54)
+		backdrop.Visible = true
+		backdrop.BackgroundTransparency = 1
+		tween(backdrop, 0.18, { BackgroundTransparency = 0.45 })
+		tween(promptSheet, 0.2, { Position = UDim2.new(0.5, 0, 0, TOP + 40) })
+	end
+
 	local function openMenu(def)
+		sheet.Visible = true
+		promptSheet.Visible = false
 		for _, c in ipairs(sheetList:GetChildren()) do
 			if c:IsA("GuiObject") then c:Destroy() end
 		end
@@ -1154,7 +1481,6 @@ return function(config)
 					Font = Theme.FontBold, TextSize = Theme.Small - 1, TextColor3 = Theme.Accent,
 					TextXAlignment = Enum.TextXAlignment.Left, Parent = sheetList,
 				})
-				pad(sheetList, 8, 8, 8, 8)
 				total += 30
 			else
 				local rowH = it.subtitle and 56 or 46
@@ -1251,6 +1577,7 @@ return function(config)
 	local statusFill = new("Frame", {
 		Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Theme.AccentSoft, ZIndex = 90, Parent = statusPill,
 	})
+	corner(statusFill, UDim.new(1, 0))
 	local statusText = new("TextLabel", {
 		Size = UDim2.new(1, -24, 1, 0), Position = UDim2.new(0, 12, 0, 0), Text = "",
 		Font = Theme.FontBold, TextSize = Theme.Small + 1, ZIndex = 91,
@@ -1321,7 +1648,7 @@ return function(config)
 		previewLayer.Visible = isView
 		previewHint.Visible = isView and previewHint.Visible
 		srcScroll.Visible = mode == "src"
-		propsScroll.Visible = mode == "props"
+		propsWrap.Visible = mode == "props"
 		for id, t in pairs(tabs) do styleTab(t, id == mode) end
 	end
 
@@ -1480,6 +1807,7 @@ return function(config)
 	api.setProps = setProps
 	api.setSource = setSource
 	api.openMenu = openMenu
+	api.openPrompt = openPrompt
 	api.closeMenu = closeMenu
 	api.setStatus = setStatus
 	api.toast = toast
