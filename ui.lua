@@ -350,9 +350,12 @@ end
 
 local Lucide = {
 	["app-window"] = { 16898612629, 612, 820 },
+	["arrow-down-to-line"] = { 16898612629, 661, 820 },
 	["arrow-up"] = { 16898612629, 967, 355 },
+	["atom"] = { 16898612629, 404, 918 },
 	["bookmark"] = { 16898612819, 514, 918 },
 	["box"] = { 16898612819, 771, 196 },
+	["box-select"] = { 16898612819, 820, 147 },
 	["boxes"] = { 16898612819, 196, 771 },
 	["braces"] = { 16898612819, 147, 820 },
 	["camera"] = { 16898612819, 967, 563 },
@@ -374,6 +377,7 @@ local Lucide = {
 	["diamond"] = { 16898613044, 196, 918 },
 	["download"] = { 16898613044, 820, 906 },
 	["ellipsis"] = { 16898613353, 771, 49 },
+	["eraser"] = { 16898613353, 820, 257 },
 	["eye"] = { 16898613353, 771, 563 },
 	["file"] = { 16898613353, 820, 661 },
 	["file-code"] = { 16898613353, 869, 49 },
@@ -381,25 +385,43 @@ local Lucide = {
 	["flag"] = { 16898613353, 98, 918 },
 	["folder"] = { 16898613353, 404, 967 },
 	["globe"] = { 16898613509, 771, 563 },
+	["grid-3x3"] = { 16898613509, 98, 771 },
 	["hash"] = { 16898613509, 147, 771 },
 	["image"] = { 16898613509, 306, 918 },
 	["info"] = { 16898613509, 612, 869 },
+	["layers"] = { 16898613509, 98, 967 },
 	["lightbulb"] = { 16898613509, 918, 196 },
 	["link"] = { 16898613509, 918, 453 },
 	["list-tree"] = { 16898613509, 453, 967 },
+	["loader"] = { 16898613509, 710, 967 },
 	["locate"] = { 16898613509, 869, 857 },
 	["lock"] = { 16898613509, 918, 857 },
+	["magnet"] = { 16898613509, 967, 906 },
 	["maximize-2"] = { 16898613613, 820, 514 },
 	["minus"] = { 16898613613, 771, 196 },
 	["monitor"] = { 16898613613, 404, 820 },
+	["moon"] = { 16898613613, 306, 918 },
 	["mountain"] = { 16898613613, 869, 612 },
+	["mouse-pointer-2"] = { 16898613613, 820, 661 },
+	["move"] = { 16898613613, 453, 820 },
+	["move-3d"] = { 16898613613, 514, 967 },
+	["orbit"] = { 16898613613, 967, 612 },
 	["package"] = { 16898613613, 918, 196 },
+	["package-plus"] = { 16898613613, 661, 918 },
+	["panel-left"] = { 16898613613, 967, 453 },
+	["pause"] = { 16898613699, 0, 771 },
 	["pencil"] = { 16898613699, 820, 257 },
+	["person-standing"] = { 16898613699, 563, 771 },
 	["play"] = { 16898613699, 918, 257 },
 	["plus"] = { 16898613699, 257, 918 },
 	["radio"] = { 16898613699, 306, 918 },
+	["redo-2"] = { 16898613699, 49, 967 },
 	["refresh-cw"] = { 16898613699, 404, 869 },
+	["rotate-3d"] = { 16898613699, 147, 918 },
+	["rotate-ccw"] = { 16898613699, 967, 355 },
 	["rotate-cw"] = { 16898613699, 869, 453 },
+	["ruler"] = { 16898613699, 710, 869 },
+	["scale-3d"] = { 16898613699, 453, 918 },
 	["scan"] = { 16898613699, 967, 196 },
 	["search"] = { 16898613699, 918, 857 },
 	["sliders-horizontal"] = { 16898613777, 820, 355 },
@@ -407,9 +429,12 @@ local Lucide = {
 	["square"] = { 16898613777, 869, 710 },
 	["star"] = { 16898613777, 967, 147 },
 	["sun"] = { 16898613777, 967, 453 },
+	["target"] = { 16898613869, 514, 771 },
 	["trash-2"] = { 16898613869, 257, 918 },
 	["type"] = { 16898613869, 967, 257 },
+	["undo-2"] = { 16898613869, 771, 453 },
 	["user"] = { 16898613869, 661, 869 },
+	["user-round"] = { 16898613869, 967, 563 },
 	["users"] = { 16898613869, 967, 98 },
 	["video"] = { 16898613869, 355, 967 },
 	["volume-2"] = { 16898613869, 771, 808 },
@@ -717,6 +742,33 @@ return function(config)
 	corner(panel, Theme.Radius)
 	stroke(panel, Theme.Stroke, 1)
 
+	local overlayGui = new("ScreenGui", {
+		Name = "GameInspectorOverlayGui", ResetOnSpawn = false, IgnoreGuiInset = true,
+		DisplayOrder = 10003, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	})
+	local overlay = new("Frame", {
+		Name = "Overlay", Size = UDim2.fromOffset(660, 360), ClipsDescendants = true, Parent = overlayGui,
+	})
+	local backdropCorner
+	local function syncOverlay()
+		if state.arena then
+			overlay.Position = UDim2.fromOffset(0, 0)
+			overlay.Size = UDim2.fromScale(1, 1)
+			overlay.Visible = true
+		else
+			local p, s = panel.AbsolutePosition, panel.AbsoluteSize
+			overlay.Position = UDim2.fromOffset(p.X, p.Y)
+			overlay.Size = UDim2.fromOffset(s.X, s.Y)
+			overlay.Visible = panel.Visible
+		end
+		if backdropCorner then
+			backdropCorner.CornerRadius = state.arena and UDim.new(0, 0) or Theme.Radius
+		end
+	end
+	panel:GetPropertyChangedSignal("AbsolutePosition"):Connect(syncOverlay)
+	panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncOverlay)
+	panel:GetPropertyChangedSignal("Visible"):Connect(syncOverlay)
+
 	local topBar = new("Frame", {
 		Name = "TopBar", Size = UDim2.new(1, 0, 0, TOP), BackgroundColor3 = Theme.Surface,
 		Active = true, Parent = panel,
@@ -740,16 +792,17 @@ return function(config)
 
 	local WB = B - 4
 	local rightGroup = new("Frame", {
-		Size = UDim2.fromOffset(2 * WB + 6, WB), AnchorPoint = Vector2.new(1, 0.5),
+		Size = UDim2.fromOffset(3 * WB + 12, WB), AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -10, 0.5, 0), Parent = topBar,
 	})
 	local rl = stack(rightGroup, HORIZONTAL, 6)
 	rl.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	local arenaBtn = iconButton(rightGroup, "orbit", Theme.Accent, 0, WB, 16)
 	local minBtn   = iconButton(rightGroup, "min", Theme.Text, 1, WB, 16)
 	local closeBtn = iconButton(rightGroup, "close", Theme.Danger, 2, WB, 16)
 
 	local pathLbl = new("TextLabel", {
-		Name = "Path", Size = UDim2.new(1, -(52 + 2 * WB + 6 + 20), 1, 0), Position = UDim2.new(0, 50, 0, 0),
+		Name = "Path", Size = UDim2.new(1, -(52 + 3 * WB + 12 + 20), 1, 0), Position = UDim2.new(0, 50, 0, 0),
 		Text = "Workspace", Font = Theme.FontBold, TextSize = Theme.TextSize,
 		TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = topBar,
@@ -1354,8 +1407,9 @@ return function(config)
 
 	local backdrop = new("TextButton", {
 		Name = "MenuBackdrop", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0),
-		BackgroundTransparency = 1, Text = "", ZIndex = 60, Visible = false, Parent = panel,
+		BackgroundTransparency = 1, Text = "", ZIndex = 60, Visible = false, Parent = overlay,
 	})
+	backdropCorner = corner(backdrop, Theme.Radius)
 	local sheet = new("Frame", {
 		Name = "Sheet", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromOffset(360, 300), BackgroundColor3 = Theme.Surface, Active = true,
@@ -1458,7 +1512,7 @@ return function(config)
 		promptBox.PlaceholderText = def.placeholder or ""
 		promptApply.Text = def.confirm or "Apply"
 		promptSubmit = def.onSubmit
-		promptSheet.Size = UDim2.fromOffset(math.min(380, panel.AbsoluteSize.X - 24), 190)
+		promptSheet.Size = UDim2.fromOffset(math.min(380, overlay.AbsoluteSize.X - 24), 190)
 		promptSheet.Position = UDim2.new(0.5, 0, 0, TOP + 54)
 		backdrop.Visible = true
 		backdrop.BackgroundTransparency = 1
@@ -1516,7 +1570,7 @@ return function(config)
 				total += rowH + 4
 			end
 		end
-		local ps = panel.AbsoluteSize
+		local ps = overlay.AbsoluteSize
 		local maxH = math.max(160, ps.Y - 40)
 		local h = math.min(49 + total, maxH)
 		local w = math.min(400, ps.X - 24)
@@ -1570,7 +1624,7 @@ return function(config)
 	local statusPill = new("Frame", {
 		Name = "Status", Size = UDim2.fromOffset(260, 36), AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, TOP + 10), BackgroundColor3 = Theme.Surface3,
-		ZIndex = 90, Visible = false, ClipsDescendants = true, Parent = panel,
+		ZIndex = 90, Visible = false, ClipsDescendants = true, Parent = overlay,
 	})
 	corner(statusPill, UDim.new(1, 0))
 	stroke(statusPill, Theme.Stroke, 1)
@@ -1596,7 +1650,7 @@ return function(config)
 	local toastFrame = new("Frame", {
 		Name = "Toast", Size = UDim2.new(0, 0, 0, 38), AutomaticSize = Enum.AutomaticSize.X,
 		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 70),
-		BackgroundColor3 = Theme.Surface3, ZIndex = 100, Visible = false, Parent = panel,
+		BackgroundColor3 = Theme.Surface3, ZIndex = 100, Visible = false, Parent = overlay,
 	})
 	corner(toastFrame, UDim.new(1, 0))
 	stroke(toastFrame, Theme.Stroke, 1)
@@ -1624,7 +1678,8 @@ return function(config)
 		toastText.Text = tostring(text)
 		toastFrame.Visible = true
 		toastFrame.Position = UDim2.new(0.5, 0, 1, 70)
-		tween(toastFrame, 0.22, { Position = UDim2.new(0.5, 0, 1, -state.toastBottom) })
+		local bottom = state.arena and (state.compact and 84 or 16) or state.toastBottom
+		tween(toastFrame, 0.22, { Position = UDim2.new(0.5, 0, 1, -bottom) })
 		task.delay(2.2, function()
 			if toastToken == my and toastFrame.Parent then
 				tween(toastFrame, 0.22, { Position = UDim2.new(0.5, 0, 1, 70) })
@@ -1749,6 +1804,236 @@ return function(config)
 		applyLayout()
 	end)
 
+	local hudRef
+	local function createArenaHud()
+		if hudRef then return hudRef end
+		local hud = { buttons = {}, seps = {}, conns = {} }
+		local gui = new("ScreenGui", {
+			Name = "GameInspectorArenaGui", ResetOnSpawn = false, IgnoreGuiInset = true,
+			DisplayOrder = 10001, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Enabled = false,
+		})
+		local root = new("Frame", { Name = "Root", Size = UDim2.fromScale(1, 1), Parent = gui })
+		local HB = TOUCH and 44 or 38
+		local baseHint = ""
+
+		local topPill = new("Frame", {
+			Name = "TopPill", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 10),
+			Size = UDim2.new(0, 0, 0, 44), AutomaticSize = Enum.AutomaticSize.X,
+			BackgroundColor3 = Theme.Surface, Parent = root,
+		})
+		corner(topPill, UDim.new(1, 0))
+		stroke(topPill, Theme.Stroke, 1)
+		pad(topPill, 16, 0, 6, 0)
+		local tl = stack(topPill, HORIZONTAL, 10)
+		tl.VerticalAlignment = Enum.VerticalAlignment.Center
+		local tIcon = newIcon("orbit", topPill, 16, Theme.Accent)
+		tIcon.LayoutOrder = 1
+		new("TextLabel", {
+			Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, Text = "Arena",
+			Font = Theme.FontBold, LayoutOrder = 2, Parent = topPill,
+		})
+		local statsLbl = new("TextLabel", {
+			Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, Text = "",
+			TextColor3 = Theme.SubText, TextSize = Theme.Small, LayoutOrder = 3, Parent = topPill,
+		})
+		local panelBtn = iconButton(topPill, "panel-left", Theme.Text, 4, 32, 15)
+		local exitBtn = iconButton(topPill, "x", Theme.Danger, 5, 32, 15)
+
+		local hintPill = new("Frame", {
+			Name = "Hint", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 62),
+			Size = UDim2.new(0, 0, 0, 26), AutomaticSize = Enum.AutomaticSize.X,
+			BackgroundColor3 = Theme.Surface, BackgroundTransparency = 0.2, Parent = root,
+		})
+		corner(hintPill, UDim.new(1, 0))
+		pad(hintPill, 12, 0, 12, 0)
+		local hintLbl = new("TextLabel", {
+			Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, Text = "",
+			TextColor3 = Theme.SubText, TextSize = Theme.Small, Parent = hintPill,
+		})
+
+		local bar = new("Frame", { Name = "Toolbar", BackgroundColor3 = Theme.Surface, Parent = root })
+		corner(bar, Theme.Radius)
+		stroke(bar, Theme.Stroke, 1)
+		local barScroll = new("ScrollingFrame", {
+			Size = UDim2.fromScale(1, 1), ScrollBarThickness = 0, CanvasSize = UDim2.new(),
+			ElasticBehavior = Enum.ElasticBehavior.WhenScrollable, Parent = bar,
+		})
+		pad(barScroll, 6, 6, 6, 6)
+		local barLayout = stack(barScroll, HORIZONTAL, 6)
+		barLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		barLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+
+		local CARD_W = 270
+		local card = new("Frame", {
+			Name = "TransformCard", Size = UDim2.fromOffset(CARD_W, 168), BackgroundColor3 = Theme.Surface,
+			Visible = false, Parent = root,
+		})
+		corner(card, Theme.Radius)
+		stroke(card, Theme.Stroke, 1)
+		local cardName = new("TextLabel", {
+			Size = UDim2.new(1, -28, 0, 20), Position = UDim2.fromOffset(14, 10), Text = "",
+			Font = Theme.FontBold, TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd, Parent = card,
+		})
+		local cardClass = new("TextLabel", {
+			Size = UDim2.new(1, -28, 0, 16), Position = UDim2.fromOffset(14, 30), Text = "",
+			TextColor3 = Theme.SubText, TextSize = Theme.Small, TextXAlignment = Enum.TextXAlignment.Left,
+			Parent = card,
+		})
+
+		local boxes = { pos = {}, rot = {}, scale = {} }
+		local function mkRow(kind, label, y, n)
+			new("TextLabel", {
+				Size = UDim2.fromOffset(44, 28), Position = UDim2.fromOffset(14, y), Text = label,
+				TextColor3 = Theme.SubText, TextSize = Theme.Small, TextXAlignment = Enum.TextXAlignment.Left,
+				Parent = card,
+			})
+			local w = (CARD_W - 14 - 44 - 14 - (n - 1) * 6) / n
+			for i = 1, n do
+				local wrap = new("Frame", {
+					Size = UDim2.fromOffset(w, 28), Position = UDim2.fromOffset(58 + (i - 1) * (w + 6), y),
+					BackgroundColor3 = Theme.Surface2, Parent = card,
+				})
+				corner(wrap, UDim.new(0, 6))
+				local tb = new("TextBox", {
+					Size = UDim2.new(1, -8, 1, 0), Position = UDim2.fromOffset(4, 0), Text = "",
+					ClearTextOnFocus = false, TextSize = Theme.Small + 1, Parent = wrap,
+				})
+				boxes[kind][i] = tb
+				tb.FocusLost:Connect(function()
+					local v = tonumber(tb.Text)
+					if v and hud.onField then
+						hud.onField(kind, i, v)
+					elseif hud.onRefresh then
+						hud.onRefresh()
+					end
+				end)
+			end
+		end
+		mkRow("pos", "Pos", 56, 3)
+		mkRow("rot", "Rot", 90, 3)
+		mkRow("scale", "Scale", 124, 1)
+
+		local function fmt(n)
+			local s = string.format("%.2f", n)
+			s = string.gsub(s, "0+$", "")
+			s = string.gsub(s, "%.$", "")
+			if s == "-0" then s = "0" end
+			return s
+		end
+
+		local layout
+		layout = function()
+			local vs = viewport()
+			local wide = vs.X >= 760
+			local count = 0
+			for _ in pairs(hud.buttons) do count += 1 end
+			local total = count * (HB + 6) + #hud.seps * 11 + 12
+			if wide then
+				bar.AnchorPoint = Vector2.new(0, 0.5)
+				bar.Position = UDim2.new(0, 12, 0.5, 0)
+				bar.Size = UDim2.fromOffset(HB + 12, math.max(HB + 12, math.min(vs.Y - 150, total)))
+				barLayout.FillDirection = Enum.FillDirection.Vertical
+				barScroll.ScrollingDirection = Enum.ScrollingDirection.Y
+				barScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+				card.AnchorPoint = Vector2.new(1, 1)
+				card.Position = UDim2.new(1, -12, 1, -12)
+			else
+				bar.AnchorPoint = Vector2.new(0.5, 1)
+				bar.Position = UDim2.new(0.5, 0, 1, -12)
+				bar.Size = UDim2.fromOffset(math.max(HB + 12, math.min(vs.X - 20, total)), HB + 12)
+				barLayout.FillDirection = Enum.FillDirection.Horizontal
+				barScroll.ScrollingDirection = Enum.ScrollingDirection.X
+				barScroll.AutomaticCanvasSize = Enum.AutomaticSize.X
+				card.AnchorPoint = Vector2.new(0.5, 1)
+				card.Position = UDim2.new(0.5, 0, 1, -(HB + 12 + 20))
+			end
+			for _, s in ipairs(hud.seps) do
+				s.Size = wide and UDim2.fromOffset(HB - 10, 1) or UDim2.fromOffset(1, HB - 10)
+			end
+		end
+
+		function hud.setTools(defs)
+			for _, c in ipairs(barScroll:GetChildren()) do
+				if c:IsA("GuiObject") then c:Destroy() end
+			end
+			table.clear(hud.buttons)
+			table.clear(hud.seps)
+			for i, d in ipairs(defs) do
+				if d.sep then
+					hud.seps[#hud.seps + 1] = new("Frame", {
+						Name = "Sep", BackgroundColor3 = Theme.Stroke, LayoutOrder = i, Parent = barScroll,
+					})
+				else
+					local b = new("TextButton", {
+						Name = "Tool_" .. d.id, Size = UDim2.fromOffset(HB, HB), Text = "", LayoutOrder = i,
+						BackgroundColor3 = Theme.Surface2, Parent = barScroll,
+					})
+					corner(b, Theme.RadiusSm)
+					local ctl = interactive(b, Theme.Surface2, Theme.Surface3, Theme.Stroke)
+					local ic = placeIcon(b, d.icon, 18, d.color or Theme.Text)
+					b.MouseEnter:Connect(function() hintLbl.Text = d.label or "" end)
+					b.MouseLeave:Connect(function() hintLbl.Text = baseHint end)
+					b.Activated:Connect(function()
+						if d.onClick then d.onClick() end
+					end)
+					hud.buttons[d.id] = { button = b, icon = ic, ctl = ctl, def = d }
+				end
+			end
+			layout()
+		end
+
+		function hud.setActive(id, on)
+			local e = hud.buttons[id]
+			if not e then return end
+			if on then
+				e.ctl.set(Theme.AccentSoft, Theme.AccentSoft, Theme.AccentSoft)
+				paintIcon(e.icon, Theme.Accent)
+			else
+				e.ctl.set(Theme.Surface2, Theme.Surface3, Theme.Stroke)
+				paintIcon(e.icon, e.def.color or Theme.Text)
+			end
+		end
+
+		function hud.setSelection(info)
+			if not info then
+				card.Visible = false
+				return
+			end
+			card.Visible = true
+			cardName.Text = tostring(info.name)
+			cardClass.Text = tostring(info.class)
+			for i = 1, 3 do
+				boxes.pos[i].Text = fmt(info.pos[i])
+				boxes.rot[i].Text = fmt(info.rot[i])
+			end
+			boxes.scale[1].Text = fmt(info.scale)
+		end
+
+		function hud.setStats(text) statsLbl.Text = text end
+		function hud.setHint(text)
+			baseHint = text
+			hintLbl.Text = text
+		end
+		function hud.setVisible(v)
+			gui.Enabled = v and true or false
+			if v then layout() end
+		end
+		function hud.destroy()
+			for _, c in ipairs(hud.conns) do pcall(function() c:Disconnect() end) end
+			pcall(function() gui:Destroy() end)
+			hudRef = nil
+		end
+
+		panelBtn.Activated:Connect(function() if hud.onPanel then hud.onPanel() end end)
+		exitBtn.Activated:Connect(function() if hud.onExit then hud.onExit() end end)
+		hud.conns[#hud.conns + 1] = gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+
+		gui.Parent = guiRoot
+		hudRef = hud
+		return hud
+	end
+
 	local camConn
 	local function hookCamera()
 		if camConn then camConn:Disconnect() camConn = nil end
@@ -1768,6 +2053,8 @@ return function(config)
 		for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
 		table.clear(conns)
 		if camConn then camConn:Disconnect() camConn = nil end
+		if hudRef then hudRef.destroy() end
+		pcall(function() overlayGui:Destroy() end)
 		pcall(function() sg:Destroy() end)
 	end
 	sg.Destroying:Connect(function()
@@ -1778,6 +2065,8 @@ return function(config)
 	setMode("view")
 	applyLayout()
 	sg.Parent = guiRoot
+	overlayGui.Parent = guiRoot
+	syncOverlay()
 
 	api.guiRoot = guiRoot
 	api.sg = sg
@@ -1792,7 +2081,7 @@ return function(config)
 	api.previewLayer = previewLayer
 	api.previewHint = previewHint
 	api.buttons = {
-		back = backBtn, up = upBtn, close = closeBtn,
+		back = backBtn, up = upBtn, close = closeBtn, arena = arenaBtn,
 		rot = rotBtn, zoomIn = zoomIn, zoomOut = zoomOut, hl = hlBtn, fx = fxBtn,
 	}
 	api.theme = Theme
@@ -1808,6 +2097,13 @@ return function(config)
 	api.setSource = setSource
 	api.openMenu = openMenu
 	api.openPrompt = openPrompt
+	api.createArenaHud = createArenaHud
+	api.setArenaMode = function(on)
+		state.arena = on and true or false
+		syncOverlay()
+	end
+	api.setPanelVisible = function(v) panel.Visible = v and true or false end
+	api.getPanelVisible = function() return panel.Visible end
 	api.closeMenu = closeMenu
 	api.setStatus = setStatus
 	api.toast = toast
